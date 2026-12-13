@@ -21,6 +21,7 @@ export function productId(value: string): ProductId {
 export function validateProduct(input: Product): Product {
   if (!input.sku.trim()) throw new Error("Product SKU cannot be empty.");
   if (!input.name.trim()) throw new Error("Product name cannot be empty.");
+  if (input.price.amount < 0) throw new Error("Product price cannot be negative.");
   if (!Number.isFinite(Date.parse(input.createdAt))) {
     throw new Error("Product createdAt must be a valid timestamp.");
   }
