@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "KaSheer",
+    "slug": "kasheer",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.morepp461.kasheer"
+    },
+    "android": {
+      "package": "com.morepp461.kasheer",
+      "adaptiveIcon": {
+        "backgroundColor": "#111827"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "name": "KaSheer",
+      "shortName": "KaSheer"
+    }
+  }
+}
