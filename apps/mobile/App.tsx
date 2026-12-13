@@ -1,4 +1,6 @@
 import { StatusBar } from "expo-status-bar";
+import { openLocalDatabase } from "@kasheer/storage";
+import { useEffect, useState } from "react";
 import { Platform, SafeAreaView, StyleSheet, Text, View } from "react-native";
 
 const features = [
@@ -8,6 +10,16 @@ const features = [
 ];
 
 export default function App() {
+  const [databaseStatus, setDatabaseStatus] = useState("Opening local database…");
+
+  useEffect(() => {
+    let active = true;
+    openLocalDatabase()
+      .then(() => { if (active) setDatabaseStatus("Local database ready"); })
+      .catch(() => { if (active) setDatabaseStatus("Local database could not be opened"); });
+    return () => { active = false; };
+  }, []);
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
@@ -22,7 +34,7 @@ export default function App() {
           <View style={styles.statusDot} />
           <View style={styles.statusCopy}>
             <Text style={styles.statusTitle}>Foundation workspace</Text>
-            <Text style={styles.statusDetail}>The first build is taking shape. No business data has been configured yet.</Text>
+            <Text style={styles.statusDetail}>{databaseStatus}. No business data has been configured yet.</Text>
           </View>
         </View>
 
