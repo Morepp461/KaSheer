@@ -24,7 +24,7 @@ export interface SaleTotals {
 
 export function calculateSale(draft: SaleDraft): { lines: readonly SaleLine[]; totals: SaleTotals } {
   if (draft.lines.length === 0) throw new Error("A sale must contain at least one line.");
-  const currency = money(0, currency).currency;
+  const currency = money(0, draft.currency).currency;
 
   const lines = draft.lines.map((line): SaleLine => {
     if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) {
@@ -44,6 +44,6 @@ export function calculateSale(draft: SaleDraft): { lines: readonly SaleLine[]; t
     });
   });
 
-  const subtotal = lines.reduce((sum, line) => addMoney(sum, line.lineTotal), money(0, draft.currency));
+  const subtotal = lines.reduce((sum, line) => addMoney(sum, line.lineTotal), money(0, currency));
   return Object.freeze({ lines: Object.freeze(lines), totals: Object.freeze({ subtotal, total: subtotal }) });
 }
