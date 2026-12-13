@@ -58,13 +58,13 @@ export async function completeCashSale(
       createdAt
     );
 
-    for (const line of calculated.lines) {
+    for (const [index, line] of calculated.lines.entries()) {
       await db.runAsync(
         `INSERT INTO sale_lines
           (id, sale_id, product_id, description, quantity, unit_price_amount,
            line_total_amount, currency_code)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        `${input.saleId}:${line.productId}`,
+        `${input.saleId}:line:${index + 1}`,
         input.saleId,
         line.productId,
         line.description,
