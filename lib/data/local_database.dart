@@ -957,25 +957,49 @@ class LocalDatabase {
             'metadata_json': payloadJson,
             'occurred_at_utc': occurredAt,
           });
+          final appliedAt = DateTime.now().toUtc().toIso8601String();
           await txn.update('sync_inbox', {
             'status': 'applied',
-            'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
+            'applied_at_utc': appliedAt,
           }, where: 'event_id = ? AND status = ?', whereArgs: [eventId, 'received']);
+          await txn.update(
+            'sync_conflicts',
+            {'status': 'resolved', 'resolved_at_utc': appliedAt},
+            where: 'event_id = ? AND status = ?',
+            whereArgs: [eventId, 'retrying'],
+          );
         });
         applied++;
       } catch (error) {
         await database.transaction((txn) async {
-          await txn.insert('sync_conflicts', {
-            'id': const Uuid().v4(),
-            'business_id': businessId,
-            'event_id': eventId,
-            'aggregate_type': aggregateType,
-            'aggregate_id': aggregateId,
-            'reason': error.toString(),
-            'payload_json': payloadJson,
-            'status': 'open',
-            'created_at_utc': DateTime.now().toUtc().toIso8601String(),
-          });
+          final conflictAt = DateTime.now().toUtc().toIso8601String();
+          final retryingConflict = await txn.query(
+            'sync_conflicts',
+            columns: ['id'],
+            where: 'event_id = ? AND status = ?',
+            whereArgs: [eventId, 'retrying'],
+            limit: 1,
+          );
+          if (retryingConflict.isNotEmpty) {
+            await txn.update(
+              'sync_conflicts',
+              {'status': 'open', 'reason': error.toString(), 'created_at_utc': conflictAt},
+              where: 'id = ?',
+              whereArgs: [retryingConflict.first['id']],
+            );
+          } else {
+            await txn.insert('sync_conflicts', {
+              'id': const Uuid().v4(),
+              'business_id': businessId,
+              'event_id': eventId,
+              'aggregate_type': aggregateType,
+              'aggregate_id': aggregateId,
+              'reason': error.toString(),
+              'payload_json': payloadJson,
+              'status': 'open',
+              'created_at_utc': conflictAt,
+            });
+          }
           await txn.update('sync_inbox', {'status': 'conflict'}, where: 'event_id = ? AND status = ?', whereArgs: [eventId, 'received']);
         });
         conflicted++;
@@ -1000,7 +1024,22 @@ class LocalDatabase {
         where: 'event_id = ? AND status = ?',
         whereArgs: [eventId, 'conflict'],
       );
-      await txn.delete('sync_conflicts', where: 'id = ?', whereArgs: [conflictId]);
+      await txn.update(
+        'sync_conflicts',
+        {'status': 'retrying'},
+        where: 'id = ?',
+        whereArgs: [conflictId],
+      );
+      await txn.insert('audit_logs', {
+        'id': const Uuid().v4(),
+        'business_id': conflicts.first['business_id'] as String,
+        'device_id': _deviceId,
+        'action': 'sync.conflict_retry_requested',
+        'entity_type': 'sync_event',
+        'entity_id': eventId,
+        'metadata_json': jsonEncode({'conflictId': conflictId}),
+        'occurred_at_utc': DateTime.now().toUtc().toIso8601String(),
+      });
     });
   }
 
