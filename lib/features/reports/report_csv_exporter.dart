@@ -60,6 +60,7 @@ class ReportCsvExporter {
     var text = value?.toString() ?? '';
     if (value is String && (text.startsWith('=') || text.startsWith('+') ||
         text.startsWith('-') || text.startsWith('@'))) {
+      text = "'$text";
     }
     if (!text.contains(',') && !text.contains('"') && !text.contains('\n') && !text.contains('\r')) {
       return text;
