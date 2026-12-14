@@ -1635,6 +1635,10 @@ class LocalDatabase {
     _database = null;
     final target = File(path);
     if (await target.exists()) await target.copy(rollbackPath);
+    for (final suffix in ['-wal', '-shm']) {
+      final sidecar = File('$path$suffix');
+      if (await sidecar.exists()) await sidecar.delete();
+    }
     try {
       await tempFile.copy(path);
       await _secureStorage.write(key: _keyName, value: newDatabaseKey);
