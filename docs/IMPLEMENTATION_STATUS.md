@@ -34,7 +34,7 @@ This status file reports implementation evidence, not product promises. The appr
 
 ## Not implemented yet
 - A customer-operated relay server implementing the documented HTTPS sync protocol.
-- LAN discovery, authenticated pairing/revocation workflow, administrative conflict resolution beyond safe retry, relay server implementation, end-to-end interoperability tests, and validation of all event types against real multi-device databases.
+- LAN discovery, cryptographic device-key pairing/revocation, event-level device signatures, end-to-end payload encryption for relay storage, customer-operated relay implementation, outlet-scoped authorization, administrative conflict resolution, end-to-end interoperability tests, and validation against real multi-device databases.
 - User identity, staff accounts, role/permission enforcement, PIN/session management.
 - Purchasing and goods receiving.
 - Tax rules, discounts/promotions, split/multiple payments, loyalty, accounting journal, advanced reports.
@@ -47,7 +47,7 @@ This status file reports implementation evidence, not product promises. The appr
 - Production signing, store packaging, security review, and release acceptance.
 
 ## Validation status
-The CI pipeline is intended to run Flutter formatting, analysis, unit/widget tests, and native platform builds. Previous runs validated dependency resolution and some earlier platform builds, but no green run on the current branch head has been verified in this status update. The current HTTPS transport and event-application path have unit coverage for coordinator cursor ordering, but have not yet passed full relay/database integration tests.
+The CI pipeline is intended to run Flutter formatting, analysis, unit/widget tests, and native platform builds. Previous runs validated dependency resolution and some earlier platform builds, but no green run on the current branch head has been verified in this status update. The current HTTPS transport and event-application path have limited unit coverage for coordinator cursor ordering, but have not yet passed full relay/database integration tests. HMAC authenticates transport requests/responses only; it does not replace the specification's per-event device signature or encrypted payload requirement.
 
 ## Release warning
 Do not use this development build for live business transactions. The app is not production-ready until all P0 acceptance criteria, migrations/restore tests, sync interoperability, authorization, security review, and platform release checks pass.
