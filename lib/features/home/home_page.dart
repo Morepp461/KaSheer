@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/local_database.dart';
+import '../../core/money.dart';
 import '../onboarding/business_setup_page.dart';
 import '../pos/pos_page.dart';
 import '../products/products_page.dart';
@@ -101,6 +102,7 @@ class _HomePageState extends ConsumerState<HomePage> {
 
     final pages = [
       _OverviewPage(
+        businessId: _businessId!,
         businessName: _businessName ?? 'Bisnis',
         currency: _currency!,
         onNavigate: (index) => setState(() => _index = index),
@@ -162,14 +164,15 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 }
 
-class _OverviewPage extends StatelessWidget {
-  const _OverviewPage({required this.businessName, required this.currency, required this.onNavigate});
+class _OverviewPage extends ConsumerWidget {
+  const _OverviewPage({required this.businessId, required this.businessName, required this.currency, required this.onNavigate});
+  final String businessId;
   final String businessName;
   final String currency;
   final ValueChanged<int> onNavigate;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -177,6 +180,31 @@ class _OverviewPage extends StatelessWidget {
         Text(businessName, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         Text('Ruang kerja lokal · $currency', style: Theme.of(context).textTheme.bodyMedium),
+        const SizedBox(height: 18),
+        FutureBuilder<Map<String, int>>(
+          future: ref.read(localDatabaseProvider).getDashboardSummary(businessId),
+          builder: (context, snapshot) {
+            final data = snapshot.data;
+            if (data == null) return const LinearProgressIndicator();
+            return LayoutBuilder(builder: (context, constraints) {
+              final columns = constraints.maxWidth > 700 ? 4 : 2;
+              return GridView.count(
+                crossAxisCount: columns,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                childAspectRatio: columns == 2 ? 1.55 : 1.8,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                children: [
+                  _MetricCard(title: 'Penjualan bersih', value: formatMoney(data['netSales']!, currency), icon: Icons.trending_up),
+                  _MetricCard(title: 'Pengeluaran', value: formatMoney(data['expenses']!, currency), icon: Icons.receipt_long),
+                  _MetricCard(title: 'Produk aktif', value: data['products'].toString(), icon: Icons.inventory_2_outlined),
+                  _MetricCard(title: 'Menunggu sync', value: data['pendingEvents'].toString(), icon: Icons.sync),
+                ],
+              );
+            });
+          },
+        ),
         const SizedBox(height: 24),
         LayoutBuilder(builder: (context, constraints) {
           final columns = constraints.maxWidth > 700 ? 3 : 1;
@@ -206,6 +234,28 @@ class _OverviewPage extends StatelessWidget {
       ],
     );
   }
+}
+
+
+class _MetricCard extends StatelessWidget {
+  const _MetricCard({required this.title, required this.value, required this.icon});
+  final String title;
+  final String value;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(icon, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(height: 10),
+        Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+      ]),
+    ),
+  );
 }
 
 class _ActionCard extends StatelessWidget {
