@@ -154,7 +154,8 @@ class LocalDatabase {
       aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL, event_type TEXT NOT NULL,
       schema_version INTEGER NOT NULL, payload_json TEXT NOT NULL, payload_hash TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending', attempt_count INTEGER NOT NULL DEFAULT 0,
-      next_attempt_at_utc TEXT, created_at_utc TEXT NOT NULL
+      next_attempt_at_utc TEXT, last_error TEXT, acknowledged_at_utc TEXT,
+      created_at_utc TEXT NOT NULL
     )""",
     """CREATE TABLE sync_inbox (
       event_id TEXT PRIMARY KEY, origin_device_id TEXT NOT NULL,
@@ -206,6 +207,56 @@ class LocalDatabase {
     'CREATE INDEX idx_outbox_pending ON sync_outbox(status, next_attempt_at_utc, created_at_utc)'
   ];
 
+
+
+  Future<List<Map<String, Object?>>> pendingOutboxEvents({int limit = 50}) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    return database.query(
+      'sync_outbox',
+      where: "status = 'pending' AND (next_attempt_at_utc IS NULL OR next_attempt_at_utc <= ?)",
+      whereArgs: [now],
+      orderBy: 'created_at_utc ASC',
+      limit: limit,
+    );
+  }
+
+  Future<void> markOutboxSending(List<String> eventIds) async {
+    if (eventIds.isEmpty) return;
+    final placeholders = List.filled(eventIds.length, '?').join(',');
+    await database.rawUpdate(
+      "UPDATE sync_outbox SET status = 'sending' WHERE event_id IN ($placeholders) AND status = 'pending'",
+      eventIds,
+    );
+  }
+
+  Future<void> markOutboxAcknowledged(List<String> eventIds) async {
+    if (eventIds.isEmpty) return;
+    final placeholders = List.filled(eventIds.length, '?').join(',');
+    await database.rawUpdate(
+      "UPDATE sync_outbox SET status = 'acknowledged', acknowledged_at_utc = ?, last_error = NULL WHERE event_id IN ($placeholders)",
+      [DateTime.now().toUtc().toIso8601String(), ...eventIds],
+    );
+  }
+
+  Future<void> markOutboxRetry(String eventId, String error, Duration delay) async {
+    final next = DateTime.now().toUtc().add(delay).toIso8601String();
+    await database.update('sync_outbox', {
+      'status': 'pending',
+      'next_attempt_at_utc': next,
+      'last_error': error,
+    }, where: 'event_id = ?', whereArgs: [eventId]);
+    await database.rawUpdate(
+      'UPDATE sync_outbox SET attempt_count = attempt_count + 1 WHERE event_id = ?',
+      [eventId],
+    );
+  }
+
+  Future<void> markOutboxQuarantined(String eventId, String error) async {
+    await database.update('sync_outbox', {
+      'status': 'quarantined',
+      'last_error': error,
+    }, where: 'event_id = ?', whereArgs: [eventId]);
+  }
 
   Future<Map<String, int>> getDashboardSummary(String businessId) async {
     Future<int> count(String table, String where, List<Object?> args) async {
