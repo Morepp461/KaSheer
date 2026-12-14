@@ -858,6 +858,16 @@ class LocalDatabase {
     return {'applied': applied, 'conflict': conflicted};
   }
 
+  Future<List<Map<String, Object?>>> listSyncConflicts(String businessId) async {
+    return database.query(
+      'sync_conflicts',
+      where: 'business_id = ? AND status = ?',
+      whereArgs: [businessId, 'open'],
+      orderBy: 'created_at_utc DESC',
+      limit: 100,
+    );
+  }
+
   Future<Map<String, int>> getSyncInboxSummary(String businessId) async {
     final rows = await database.rawQuery(
       'SELECT status, COUNT(*) AS total FROM sync_inbox WHERE business_id = ? GROUP BY status',
