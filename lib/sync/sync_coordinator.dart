@@ -36,22 +36,6 @@ class SyncEnvelope {
   final String payloadHash;
   final String createdAtUtc;
 
-  Map<String, Object?> toStorageMap() => {
-        'eventId': eventId,
-        'businessId': businessId,
-        'aggregateType': aggregateType,
-        'aggregateId': aggregateId,
-        'eventType': eventType,
-        'schemaVersion': schemaVersion,
-        'originDeviceId': originDeviceId,
-        'originSequence': originSequence,
-        'aggregateVersion': aggregateVersion,
-        'payload': payload,
-        'payloadJson': payloadJson,
-        'payloadHash': payloadHash,
-        'createdAtUtc': createdAtUtc,
-      };
-
   factory SyncEnvelope.fromRow(Map<String, Object?> row) {
     final payloadJson = row['payload_json'] as String;
     return SyncEnvelope(
@@ -97,10 +81,6 @@ class SyncRunSummary {
     required this.quarantined,
     required this.retrying,
     this.error,
-    this.received = 0,
-    this.pendingIncoming = 0,
-    this.appliedIncoming = 0,
-    this.conflicts = 0,
   });
 
   final int sent;
@@ -108,10 +88,6 @@ class SyncRunSummary {
   final int quarantined;
   final int retrying;
   final String? error;
-  final int received;
-  final int pendingIncoming;
-  final int appliedIncoming;
-  final int conflicts;
 }
 
 class SyncCoordinator {
@@ -193,53 +169,6 @@ class SyncCoordinator {
         quarantined: 0,
         retrying: envelopes.length,
         error: error.toString(),
-      );
-    }
-  }
-
-  /// Runs one bidirectional sync cycle for a single business workspace.
-  /// Incoming events are durably stored before the remote cursor is advanced.
-  /// Applying domain events remains separate until the receiver can safely
-  /// commit each event's complete business effects.
-  Future<SyncRunSummary> synchronizeBusiness({
-    required String businessId,
-    int batchSize = 50,
-  }) async {
-    final outgoing = await synchronizeOutbox(batchSize: batchSize);
-    try {
-      final cursor = await _database.getSyncCursor(businessId, _transport.transportId);
-      final pulled = await _transport.pull(businessId: businessId, cursor: cursor);
-      final received = await _database.storeIncomingSyncEvents(
-        pulled.events.map((event) => event.toStorageMap()).toList(growable: false),
-      );
-      await _database.saveSyncCursor(
-        businessId: businessId,
-        transportId: _transport.transportId,
-        cursor: pulled.nextCursor,
-      );
-      final application = await _database.applyPendingSyncEvents(businessId: businessId);
-      final inbox = await _database.getSyncInboxSummary(businessId);
-      return SyncRunSummary(
-        sent: outgoing.sent,
-        acknowledged: outgoing.acknowledged,
-        quarantined: outgoing.quarantined,
-        retrying: outgoing.retrying,
-        error: outgoing.error,
-        received: received,
-        pendingIncoming: inbox['received'] ?? 0,
-        appliedIncoming: application['applied'] ?? 0,
-        conflicts: inbox['conflict'] ?? 0,
-      );
-    } catch (error) {
-      final inbox = await _database.getSyncInboxSummary(businessId);
-      return SyncRunSummary(
-        sent: outgoing.sent,
-        acknowledged: outgoing.acknowledged,
-        quarantined: outgoing.quarantined,
-        retrying: outgoing.retrying,
-        error: error.toString(),
-        received: 0,
-        pendingIncoming: inbox['received'] ?? 0,
       );
     }
   }
