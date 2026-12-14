@@ -4,7 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/backup_service.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, required this.businessId});
+  final String businessId;
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
@@ -13,6 +14,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   final _passphrase = TextEditingController();
   bool _busy = false;
   bool _obscure = true;
+  List<Map<String, Object?>> _modules = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadModules();
+  }
+
+  Future<void> _loadModules() async {
+    final rows = await ref.read(localDatabaseProvider).listWorkspaceModules(widget.businessId);
+    if (mounted) setState(() => _modules = rows);
+  }
+
+  Future<void> _toggleModule(String moduleId, bool enabled) async {
+    try {
+      await ref.read(localDatabaseProvider).setModuleEnabled(
+        businessId: widget.businessId, moduleId: moduleId, enabled: enabled,
+      );
+      await _loadModules();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Pengaturan modul ditolak: $error')));
+    }
+  }
 
   @override
   void dispose() {
@@ -115,6 +139,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ]),
           ),
         ),
+        const SizedBox(height: 12),
+        Card(child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Modul bisnis', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+            const SizedBox(height: 6),
+            const Text('Aktifkan atau nonaktifkan alur kerja. Menonaktifkan modul tidak menghapus data historis.'),
+            const SizedBox(height: 10),
+            ..._modules.map((module) => SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(module['display_name'] as String),
+              subtitle: Text(module['description'] as String),
+              value: (module['enabled'] as int) == 1,
+              onChanged: (value) => _toggleModule(module['id'] as String, value),
+            )),
+          ]),
+        )),
         const SizedBox(height: 12),
         const Card(child: Padding(
           padding: EdgeInsets.all(18),
