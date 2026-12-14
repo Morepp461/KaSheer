@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -96,7 +95,7 @@ class AuthenticatedHttpSyncTransport implements SyncTransport {
       ..set(HttpHeaders.authorizationHeader, 'Bearer ' + _bearerToken)
       ..set('X-KaSheer-Timestamp', timestamp)
       ..set('X-KaSheer-Nonce', nonce)
-      ..set('X-KaSheer-Signature', _signRequest(method, uri.path, timestamp, nonce, body));
+      ..set('X-KaSheer-Signature', _signRequest(method, uri.path + (uri.hasQuery ? '?' + uri.query : ''), timestamp, nonce, body));
     if (body.isNotEmpty) {
       request.headers.contentType = ContentType.json;
       request.write(body);
@@ -111,6 +110,11 @@ class AuthenticatedHttpSyncTransport implements SyncTransport {
     final responseSignature = response.headers.value('X-KaSheer-Signature');
     if (responseTimestamp == null || responseNonce == null || responseSignature == null) {
       throw const HttpException('Sync relay response is not authenticated.');
+    }
+    final parsedTimestamp = int.tryParse(responseTimestamp);
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    if (parsedTimestamp == null || (now - parsedTimestamp).abs() > const Duration(minutes: 5).inMilliseconds) {
+      throw const HttpException('Sync relay response timestamp is stale or invalid.');
     }
     final expected = _signResponse(response.statusCode, responseTimestamp, responseNonce, responseBody);
     if (!_constantTimeEquals(expected, responseSignature)) {
