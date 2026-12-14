@@ -715,6 +715,114 @@ class LocalDatabase {
           orderBy: 'created_at_utc DESC', limit: 100);
 
 
+  Future<String> exportBusinessDataJson(String businessId) async {
+    return database.transaction((txn) async {
+      final businesses = await txn.query(
+        'businesses',
+        where: 'id = ?',
+        whereArgs: [businessId],
+        limit: 1,
+      );
+      if (businesses.isEmpty) {
+        throw StateError('Business workspace was not found.');
+      }
+      final tables = <String, List<Map<String, Object?>>>{
+        'businesses': businesses,
+        'outlets': await txn.query(
+          'outlets',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'products': await txn.query(
+          'products',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'sales': await txn.query(
+          'sales',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'sale_lines': await txn.rawQuery(
+          'SELECT l.* FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE s.business_id = ?',
+          [businessId],
+        ),
+        'payments': await txn.rawQuery(
+          'SELECT p.* FROM payments p JOIN sales s ON s.id = p.sale_id WHERE s.business_id = ?',
+          [businessId],
+        ),
+        'refunds': await txn.rawQuery(
+          'SELECT r.* FROM refunds r JOIN sales s ON s.id = r.sale_id WHERE s.business_id = ?',
+          [businessId],
+        ),
+        'refund_lines': await txn.rawQuery(
+          '''SELECT rl.* FROM refund_lines rl
+          JOIN refunds r ON r.id = rl.refund_id
+          JOIN sales s ON s.id = r.sale_id
+          WHERE s.business_id = ?''',
+          [businessId],
+        ),
+        'refund_payments': await txn.rawQuery(
+          '''SELECT rp.* FROM refund_payments rp
+          JOIN refunds r ON r.id = rp.refund_id
+          JOIN sales s ON s.id = r.sale_id
+          WHERE s.business_id = ?''',
+          [businessId],
+        ),
+        'inventory_movements': await txn.query(
+          'inventory_movements',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'shifts': await txn.query(
+          'shifts',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'cash_movements': await txn.rawQuery(
+          '''SELECT cm.* FROM cash_movements cm
+          JOIN shifts sh ON sh.id = cm.shift_id
+          WHERE sh.business_id = ?''',
+          [businessId],
+        ),
+        'expenses': await txn.query(
+          'expenses',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'customers': await txn.query(
+          'customers',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'suppliers': await txn.query(
+          'suppliers',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'workspace_modules': await txn.query(
+          'workspace_modules',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'audit_logs': await txn.query(
+          'audit_logs',
+          where: 'business_id = ?',
+          whereArgs: [businessId],
+        ),
+        'module_catalog': await txn.query('module_catalog'),
+      };
+      return jsonEncode({
+        'format': 'kasheer.business-export',
+        'version': 1,
+        'schemaVersion': 1,
+        'exportedAtUtc': DateTime.now().toUtc().toIso8601String(),
+        'businessId': businessId,
+        'tables': tables,
+      });
+    });
+  }
+
   Future<Map<String, Object?>?> getSaleReceipt(
     String saleId,
     String businessId,
