@@ -22,6 +22,7 @@ class LocalDatabase {
   LocalDatabase({FlutterSecureStorage? secureStorage})
       : _secureStorage = secureStorage ?? const FlutterSecureStorage();
 
+  static const _schemaVersion = 3;
   static const _keyName = 'kasheer.local_database_key.v1';
   static const _deviceIdKey = 'kasheer.device_id.v1';
   String? _deviceId;
@@ -49,7 +50,7 @@ class LocalDatabase {
     _database = await databaseFactoryFfi.openDatabase(
       _databasePath!,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: _schemaVersion,
         onConfigure: (db) async {
           await db.execute("PRAGMA key = '$escapedKey'");
           await db.execute('PRAGMA foreign_keys = ON');
@@ -1476,14 +1477,27 @@ class LocalDatabase {
       validationDb = await databaseFactoryFfi.openDatabase(
         tempPath,
         options: OpenDatabaseOptions(
-          version: 1,
+          version: _schemaVersion,
           onConfigure: (db) async {
             await db.execute("PRAGMA key = '$escapedKey'");
             await db.execute('PRAGMA foreign_keys = ON');
           },
         ),
       );
+      final integrity = await validationDb.rawQuery('PRAGMA integrity_check');
+      if (integrity.isEmpty || integrity.first.values.first != 'ok') {
+        throw const FormatException('Backup database failed SQLite integrity validation.');
+      }
+      final foreignKeyErrors = await validationDb.rawQuery('PRAGMA foreign_key_check');
+      if (foreignKeyErrors.isNotEmpty) {
+        throw const FormatException('Backup database contains broken foreign-key references.');
+      }
       await validationDb.rawQuery('SELECT COUNT(*) FROM businesses');
+      final migrations = await validationDb.rawQuery('SELECT MAX(version) AS version FROM schema_migrations');
+      final backupVersion = migrations.first['version'] as int?;
+      if (backupVersion == null || backupVersion > _schemaVersion) {
+        throw const FormatException('Backup schema version is unsupported.');
+      }
     } finally {
       await validationDb?.close();
     }
