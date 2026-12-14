@@ -59,8 +59,7 @@ class ReportCsvExporter {
   static String _escape(Object? value) {
     var text = value?.toString() ?? '';
     if (value is String && (text.startsWith('=') || text.startsWith('+') ||
-        text.startsWith('-') || text.startsWith('@') ||
-        text.startsWith('\\t') || text.startsWith('\\r'))) {
+        text.startsWith('-') || text.startsWith('@'))) {
     }
     if (!text.contains(',') && !text.contains('"') && !text.contains('\n') && !text.contains('\r')) {
       return text;
