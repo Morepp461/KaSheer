@@ -55,6 +55,11 @@ class LocalDatabase {
           for (final statement in _schema) {
             await db.execute(statement);
           }
+          await db.insert('schema_migrations', {
+            'version': 1,
+            'description': 'Initial KaSheer local POS schema',
+            'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
+          });
         },
       ),
     );
@@ -71,6 +76,9 @@ class LocalDatabase {
   }
 
   static const List<String> _schema = [
+    """CREATE TABLE schema_migrations (
+      version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at_utc TEXT NOT NULL
+    )""",
     """CREATE TABLE businesses (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, industry_code TEXT NOT NULL,
       currency_code TEXT NOT NULL CHECK(length(currency_code) = 3),
