@@ -1,7 +1,7 @@
 import 'package:intl/intl.dart';
 
 int currencyScale(String currency) {
-  const zeroDecimal = {'IDR', 'JPY', 'KRW', 'VND', 'CLP'};
+  const zeroDecimal = {'BIF', 'CLP', 'DJF', 'GNF', 'IDR', 'ISK', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'};
   return zeroDecimal.contains(currency.toUpperCase()) ? 0 : 2;
 }
 
@@ -24,7 +24,11 @@ int parseMoneyToMinor(String input, String currency) {
       value = value.replaceAll(',', '');
     }
   } else if (value.contains(',')) {
-    value = value.replaceAll(',', '.');
+    final trailing = value.split(',').last;
+    value = trailing.length == 3 ? value.replaceAll(',', '') : value.replaceAll(',', '.');
+  } else if (value.contains('.')) {
+    final trailing = value.split('.').last;
+    if (trailing.length == 3) value = value.replaceAll('.', '');
   }
 
   final parts = value.split('.');
