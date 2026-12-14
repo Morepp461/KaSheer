@@ -1,25 +1,22 @@
 # KaSheer
 
-KaSheer is a cross-device, offline-first point-of-sale platform for businesses ranging from small merchants to multi-location enterprises.
+**KaSheer** is a native, cross-platform, modular point-of-sale and business-management application.
 
-## Product principles
-- **Local-first:** each device owns a local working database and can continue selling without an internet connection.
-- **Sync is explicit and recoverable:** LAN and remote transports move versioned changes; conflicts are visible and auditable.
-- **Bring your own cloud:** customers choose and operate their remote storage/backend. KaSheer is not designed around a developer-operated central customer database.
-- **Composable industry workflows:** businesses start from an industry template and can enable or disable supported modules.
-- **One product, multiple screens:** phone, tablet, and desktop/PWA layouts share domain logic.
+The product baseline is defined by the approved KaSheer Documentation v1.0. Locked decisions include Flutter native apps, local-first SQLite, LAN and remote synchronization, customer-controlled cloud infrastructure, modular industry templates, and encrypted backup/restore.
 
-## Repository status
-The repository is being built from an empty initial commit. The current foundation branch introduces the architecture and product documentation. It is not yet a production-ready POS.
+## Target platforms
+Android, iOS/iPadOS, Windows, macOS, and Linux. Each platform is enabled only after its build and acceptance checks pass.
 
-## Documentation
-- [Architecture](docs/ARCHITECTURE.md)
-- [Product scope](docs/PRODUCT_SCOPE.md)
-- [Development roadmap](docs/ROADMAP.md)
-- [Security and sync principles](docs/SECURITY_AND_SYNC.md)
+## Current implementation
+The application is being rebuilt on Flutter to match the approved specification. The first implementation milestone is a single-device offline POS: business setup, product catalog, cash checkout, inventory ledger, receipts, and local audit/outbox records.
 
 ## Development
-The first client workspace is under `apps/mobile`. App dependencies and implementation are being added incrementally with platform-specific checks.
+- Flutter stable SDK: 3.50.3 baseline
+- Dart SDK: 3.14.x
+- SQLite via sqflite_common_ffi with SQLCipher build selection
+- Secure database key storage via platform secure storage
 
-## License
-License has not been selected yet. All rights reserved until a license is added.
+Commands: flutter pub get, dart format ., flutter analyze, flutter test, flutter run.
+
+## Important
+This repository is under active development and is not yet a production-certified POS. Do not use it to record real business transactions until release gates, backup/restore, security, migration, and platform tests are complete.
