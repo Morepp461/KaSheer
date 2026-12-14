@@ -1451,7 +1451,10 @@ class LocalDatabase {
     final path = _databasePath;
     final key = _databaseKey;
     if (path == null || key == null) throw StateError('Database is not initialized.');
-    await database.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    final checkpoint = await database.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    if (checkpoint.isNotEmpty && (checkpoint.first['busy'] as int? ?? 0) != 0) {
+      throw StateError('Database backup is blocked because the WAL checkpoint is busy.');
+    }
     await database.close();
     _database = null;
     try {
