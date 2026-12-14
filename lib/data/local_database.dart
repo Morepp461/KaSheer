@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../modules/module_registry.dart';
+import 'database_migrations.dart';
 
 final localDatabaseProvider = Provider<LocalDatabase>((ref) {
   throw StateError('LocalDatabase has not been initialized.');
@@ -49,7 +50,7 @@ class LocalDatabase {
     _database = await databaseFactoryFfi.openDatabase(
       _databasePath!,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: DatabaseMigrations.currentVersion,
         onConfigure: (db) async {
           await db.execute("PRAGMA key = '$escapedKey'");
           await db.execute('PRAGMA foreign_keys = ON');
@@ -65,6 +66,18 @@ class LocalDatabase {
             'description': 'Initial KaSheer local POS schema',
             'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
           });
+          await DatabaseMigrations.apply(
+            db,
+            oldVersion: 1,
+            newVersion: DatabaseMigrations.currentVersion,
+          );
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          await DatabaseMigrations.apply(
+            db,
+            oldVersion: oldVersion,
+            newVersion: newVersion,
+          );
         },
       ),
     );
@@ -747,7 +760,7 @@ class LocalDatabase {
     if (decoded is! Map<String, dynamic> ||
         decoded['format'] != 'kasheer.business-export' ||
         decoded['version'] != 1 ||
-        decoded['schemaVersion'] != 1) {
+        ![1, DatabaseMigrations.currentVersion].contains(decoded['schemaVersion'])) {
       throw const FormatException('Format atau versi ekspor KaSheer tidak didukung.');
     }
     final businessId = decoded['businessId'];
@@ -1054,7 +1067,7 @@ class LocalDatabase {
       return jsonEncode({
         'format': 'kasheer.business-export',
         'version': 1,
-        'schemaVersion': 1,
+        'schemaVersion': DatabaseMigrations.currentVersion,
         'exportedAtUtc': DateTime.now().toUtc().toIso8601String(),
         'businessId': businessId,
         'tables': tables,
@@ -1288,10 +1301,17 @@ class LocalDatabase {
       validationDb = await databaseFactoryFfi.openDatabase(
         tempPath,
         options: OpenDatabaseOptions(
-          version: 1,
+          version: DatabaseMigrations.currentVersion,
           onConfigure: (db) async {
             await db.execute("PRAGMA key = '$escapedKey'");
             await db.execute('PRAGMA foreign_keys = ON');
+          },
+          onUpgrade: (db, oldVersion, newVersion) async {
+            await DatabaseMigrations.apply(
+              db,
+              oldVersion: oldVersion,
+              newVersion: newVersion,
+            );
           },
         ),
       );
@@ -1308,7 +1328,7 @@ class LocalDatabase {
         'SELECT MAX(version) AS version FROM schema_migrations',
       );
       final schemaVersion = schema.isEmpty ? null : schema.first['version'];
-      if (schemaVersion != 1) {
+      if (schemaVersion != DatabaseMigrations.currentVersion) {
         throw const FormatException('Versi skema backup tidak didukung.');
       }
       await validationDb.rawQuery('SELECT COUNT(*) FROM businesses');
