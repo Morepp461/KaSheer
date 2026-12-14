@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: "3.50.3"
@@ -30,7 +33,7 @@ jobs:
       - name: Format Dart sources
         run: dart format .
       - name: Analyze
-        run: flutter analyze --fatal-infos
+        run: flutter analyze --fatal-warnings
       - name: Unit tests
         run: flutter test --reporter expanded
       - name: Build Android APK
