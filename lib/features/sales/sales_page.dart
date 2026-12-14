@@ -101,7 +101,7 @@ class _SalesPageState extends ConsumerState<SalesPage> {
                                 children: [
                                   Text(line['description_snapshot'] as String),
                                   Text(
-                                    '${line['quantity_scaled']} × ${formatMoney(line['unit_price_minor'] as int, widget.currency)}',
+                                    '${_formatReceiptQuantity(line)} × ${formatMoney(line['unit_price_minor'] as int, widget.currency)}',
                                     style: Theme.of(dialogContext).textTheme.bodySmall,
                                   ),
                                 ],
@@ -169,6 +169,12 @@ class _SalesPageState extends ConsumerState<SalesPage> {
     }
   }
 
+  String _formatReceiptQuantity(Map<String, Object?> line) {
+    final scaled = line['quantity_scaled'] as int;
+    final scale = (line['quantity_scale'] as int?) ?? 1;
+    return scale <= 1 ? scaled.toString() : (scaled / scale).toStringAsFixed(2);
+  }
+
   String _receiptText(
     Map<String, Object?> sale,
     List<Map<String, Object?>> lines,
@@ -185,7 +191,7 @@ class _SalesPageState extends ConsumerState<SalesPage> {
       buffer
         ..writeln(line['description_snapshot'])
         ..writeln(
-          '${line['quantity_scaled']} x ${formatMoney(line['unit_price_minor'] as int, widget.currency)} = ${formatMoney(line['line_total_minor'] as int, widget.currency)}',
+          '${_formatReceiptQuantity(line)} x ${formatMoney(line['unit_price_minor'] as int, widget.currency)} = ${formatMoney(line['line_total_minor'] as int, widget.currency)}',
         );
     }
     buffer
