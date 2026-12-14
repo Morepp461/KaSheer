@@ -13,6 +13,9 @@ class SyncEnvelope {
     required this.aggregateId,
     required this.eventType,
     required this.schemaVersion,
+    required this.originDeviceId,
+    required this.originSequence,
+    required this.aggregateVersion,
     required this.payload,
     required this.payloadJson,
     required this.payloadHash,
@@ -25,6 +28,9 @@ class SyncEnvelope {
   final String aggregateId;
   final String eventType;
   final int schemaVersion;
+  final String originDeviceId;
+  final int originSequence;
+  final int aggregateVersion;
   final Map<String, dynamic> payload;
   final String payloadJson;
   final String payloadHash;
@@ -39,6 +45,9 @@ class SyncEnvelope {
       aggregateId: row['aggregate_id'] as String,
       eventType: row['event_type'] as String,
       schemaVersion: row['schema_version'] as int,
+      originDeviceId: row['origin_device_id'] as String,
+      originSequence: row['origin_sequence'] as int,
+      aggregateVersion: row['aggregate_version'] as int,
       payload: jsonDecode(payloadJson) as Map<String, dynamic>,
       payloadJson: payloadJson,
       payloadHash: row['payload_hash'] as String,
