@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
+
 import '../data/local_database.dart';
 
 class SyncEnvelope {
@@ -12,6 +14,7 @@ class SyncEnvelope {
     required this.eventType,
     required this.schemaVersion,
     required this.payload,
+    required this.payloadJson,
     required this.payloadHash,
     required this.createdAtUtc,
   });
@@ -23,10 +26,12 @@ class SyncEnvelope {
   final String eventType;
   final int schemaVersion;
   final Map<String, dynamic> payload;
+  final String payloadJson;
   final String payloadHash;
   final String createdAtUtc;
 
   factory SyncEnvelope.fromRow(Map<String, Object?> row) {
+    final payloadJson = row['payload_json'] as String;
     return SyncEnvelope(
       eventId: row['event_id'] as String,
       businessId: row['business_id'] as String,
@@ -34,7 +39,8 @@ class SyncEnvelope {
       aggregateId: row['aggregate_id'] as String,
       eventType: row['event_type'] as String,
       schemaVersion: row['schema_version'] as int,
-      payload: jsonDecode(row['payload_json'] as String) as Map<String, dynamic>,
+      payload: jsonDecode(payloadJson) as Map<String, dynamic>,
+      payloadJson: payloadJson,
       payloadHash: row['payload_hash'] as String,
       createdAtUtc: row['created_at_utc'] as String,
     );
@@ -89,14 +95,30 @@ class SyncCoordinator {
       return const SyncRunSummary(sent: 0, acknowledged: 0, quarantined: 0, retrying: 0);
     }
 
-    final envelopes = rows.map(SyncEnvelope.fromRow).toList(growable: false);
+    final allEnvelopes = rows.map(SyncEnvelope.fromRow).toList(growable: false);
+    final validEnvelopes = <SyncEnvelope>[];
+    for (final event in allEnvelopes) {
+      final actualHash = sha256.convert(utf8.encode(event.payloadJson)).toString();
+      if (actualHash != event.payloadHash) {
+        await _database.markOutboxQuarantined(event.eventId, 'Payload hash verification failed.');
+      } else {
+        validEnvelopes.add(event);
+      }
+    }
+    if (validEnvelopes.isEmpty) {
+      return SyncRunSummary(sent: 0, acknowledged: 0, quarantined: allEnvelopes.length, retrying: 0);
+    }
+    final envelopes = validEnvelopes;
     final ids = envelopes.map((event) => event.eventId).toList(growable: false);
     await _database.markOutboxSending(ids);
 
     try {
       final result = await _transport.push(envelopes);
-      final acknowledged = result.acknowledgedEventIds.toSet();
-      final rejected = result.rejectedEvents;
+      final batchIds = ids.toSet();
+      final acknowledged = result.acknowledgedEventIds.where(batchIds.contains).toSet();
+      final rejected = Map<String, String>.fromEntries(
+        result.rejectedEvents.entries.where((entry) => batchIds.contains(entry.key)),
+      );
       await _database.markOutboxAcknowledged(acknowledged.toList());
 
       var retrying = 0;
@@ -106,10 +128,12 @@ class SyncCoordinator {
         if (rejection != null) {
           await _database.markOutboxQuarantined(event.eventId, rejection);
         } else {
+          final row = rows.firstWhere((item) => item['event_id'] == event.eventId);
+          final attempts = (row['attempt_count'] as int?) ?? 0;
           await _database.markOutboxRetry(
             event.eventId,
             'Transport did not acknowledge the event.',
-            _retryDelay(0),
+            _retryDelay(attempts),
           );
           retrying++;
         }
