@@ -1,5 +1,10 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../data/backup_service.dart';
 import '../../data/local_database.dart';
@@ -90,6 +95,39 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
+  Future<void> _exportBusinessData() async {
+    setState(() => _busy = true);
+    try {
+      final json = await ref
+          .read(localDatabaseProvider)
+          .exportBusinessDataJson(widget.businessId);
+      final temporary = await getTemporaryDirectory();
+      final timestamp = DateTime.now()
+          .toUtc()
+          .toIso8601String()
+          .replaceAll(':', '-');
+      final file = File(
+        '${temporary.path}/kasheer-business-export-$timestamp.json',
+      );
+      await file.writeAsString(json, flush: true);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          title: 'Ekspor data bisnis KaSheer',
+          text: 'Ekspor JSON berisi data bisnis lokal. Simpan dengan aman.',
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ekspor data gagal: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -126,6 +164,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 onPressed: _busy ? null : () => _runBackup(restore: false),
                 icon: const Icon(Icons.backup_outlined),
                 label: const Text('Buat backup terenkripsi'),
+              )),
+              const SizedBox(height: 8),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                onPressed: _busy ? null : _exportBusinessData,
+                icon: const Icon(Icons.file_download_outlined),
+                label: const Text('Ekspor data bisnis (JSON)'),
               )),
               const SizedBox(height: 8),
               SizedBox(width: double.infinity, child: OutlinedButton.icon(
