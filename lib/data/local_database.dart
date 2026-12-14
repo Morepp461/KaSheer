@@ -520,9 +520,15 @@ class LocalDatabase {
       final eventType = event['event_type'] as String;
       final aggregateType = event['aggregate_type'] as String;
       final aggregateId = event['aggregate_id'] as String;
+      final schemaVersion = event['schema_version'] as int;
+      final payloadHash = event['payload_hash'] as String;
       final occurredAt = (event['created_at_utc'] as String?) ??
           (event['received_at_utc'] as String);
       try {
+        if (schemaVersion != 1 ||
+            sha256.convert(utf8.encode(payloadJson)).toString() != payloadHash) {
+          throw const FormatException('Incoming event schema or payload hash is invalid.');
+        }
         final decoded = jsonDecode(payloadJson);
         if (decoded is! Map<String, dynamic>) {
           throw const FormatException('Event payload must be a JSON object.');
