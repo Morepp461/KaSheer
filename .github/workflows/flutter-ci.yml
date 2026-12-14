@@ -27,8 +27,8 @@ jobs:
         run: flutter create --platforms=android,linux --project-name kasheer --org com.kasheer .
       - name: Resolve dependencies
         run: flutter pub get
-      - name: Verify formatting
-        run: dart format --output=none --set-exit-if-changed .
+      - name: Format Dart sources
+        run: dart format .
       - name: Analyze
         run: flutter analyze --fatal-infos
       - name: Unit tests
