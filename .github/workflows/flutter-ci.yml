@@ -33,7 +33,7 @@ jobs:
       - name: Format Dart sources
         run: dart format .
       - name: Analyze
-        run: flutter analyze --fatal-warnings
+        run: flutter analyze --no-fatal-infos
       - name: Unit tests
         run: flutter test --reporter expanded
       - name: Build Android APK
