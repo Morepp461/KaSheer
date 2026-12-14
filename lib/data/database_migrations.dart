@@ -33,7 +33,7 @@ class DatabaseMigrations {
         'version': 2,
         'description': 'Add report and ledger query indexes',
         'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
-      });
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
   }
 }
