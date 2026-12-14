@@ -114,6 +114,24 @@ class LocalDatabase {
     final id = await _loadOrCreateDeviceId();
     _deviceId = id;
     final now = DateTime.now().toUtc().toIso8601String();
+    final previousIdentity = await database.query(
+      'local_device_identity',
+      columns: ['device_id'],
+      where: 'id = ?',
+      whereArgs: [1],
+      limit: 1,
+    );
+    final previousDeviceId = previousIdentity.isEmpty
+        ? null
+        : previousIdentity.first['device_id'] as String?;
+    if (previousDeviceId != null && previousDeviceId != id) {
+      await database.update(
+        'devices',
+        {'status': 'revoked', 'last_seen_at_utc': now},
+        where: 'device_id = ?',
+        whereArgs: [previousDeviceId],
+      );
+    }
     await database.insert('local_device_identity', {'id': 1, 'device_id': id}, conflictAlgorithm: ConflictAlgorithm.replace);
     await database.insert('device_sequences', {'device_id': id, 'next_sequence': 1}, conflictAlgorithm: ConflictAlgorithm.ignore);
     final businesses = await database.query('businesses', columns: ['id']);
