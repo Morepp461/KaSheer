@@ -37,7 +37,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       children: [
         Text('Sinkronisasi', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        const Text('Antrean event lokal yang menunggu transport LAN atau remote dikonfigurasi.'),
+        const Text('Antrean event lokal dan status konektivitas sinkronisasi perangkat.'),
         const SizedBox(height: 16),
         if (_loading) const LinearProgressIndicator(),
         if (!_loading) Wrap(spacing: 10, runSpacing: 10, children: [
@@ -52,7 +52,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Icon(Icons.info_outline),
             const SizedBox(width: 12),
-            const Expanded(child: Text('Transport LAN dan remote belum tersedia pada build ini. Event tetap tersimpan di outbox lokal dan tidak akan hilang hanya karena perangkat offline.')),
+            const Expanded(child: Text('Adapter HTTPS bertanda tangan sudah tersedia untuk relay milik pelanggan. Relay, pairing perangkat, dan penerapan event masuk belum dikonfigurasi pada build ini. Event lokal tetap tersimpan di outbox saat perangkat offline.')),
           ]),
         )),
         const SizedBox(height: 12),
