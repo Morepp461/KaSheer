@@ -1505,7 +1505,11 @@ class LocalDatabase {
     }
 
     final oldKey = await _secureStorage.read(key: _keyName);
-    await _database?.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    final checkpoint = await _database?.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    if (checkpoint != null && checkpoint.isNotEmpty &&
+        (checkpoint.first['busy'] as int? ?? 0) != 0) {
+      throw StateError('Restore is blocked because the current database WAL checkpoint is busy.');
+    }
     await _database?.close();
     _database = null;
     final target = File(path);
