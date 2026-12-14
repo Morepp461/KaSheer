@@ -453,6 +453,66 @@ class LocalDatabase {
   }
 
 
+
+  Future<void> adjustStock({
+    required String movementId,
+    required String businessId,
+    required String outletId,
+    required String productId,
+    required int quantityDelta,
+    required String reason,
+    required String eventId,
+  }) async {
+    if (quantityDelta == 0 || reason.trim().isEmpty) {
+      throw ArgumentError('Jumlah perubahan dan alasan wajib diisi.');
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      final businessRows = await txn.query('businesses', where: 'id = ?', whereArgs: [businessId], limit: 1);
+      if (businessRows.isEmpty) throw StateError('Business workspace was not found.');
+      final productRows = await txn.query('products',
+          where: 'id = ? AND business_id = ? AND active = 1',
+          whereArgs: [productId, businessId], limit: 1);
+      if (productRows.isEmpty) throw StateError('Produk tidak ditemukan.');
+      final product = productRows.first;
+      final policy = businessRows.first['stock_policy'] as String;
+      final currentRows = await txn.rawQuery(
+        'SELECT COALESCE(SUM(quantity_scaled), 0) AS balance FROM inventory_movements WHERE product_id = ? AND outlet_id = ?',
+        [productId, outletId],
+      );
+      final current = (currentRows.first['balance'] as int?) ?? 0;
+      if (policy == 'block_negative' && current + quantityDelta < 0) {
+        throw StateError('Penyesuaian akan membuat stok menjadi negatif.');
+      }
+      await txn.insert('inventory_movements', {
+        'id': movementId, 'business_id': businessId, 'outlet_id': outletId,
+        'product_id': productId, 'movement_type': 'adjustment',
+        'quantity_scaled': quantityDelta, 'quantity_scale': 1,
+        'reference_type': 'manual_adjustment', 'reference_id': eventId,
+        'occurred_at_utc': now,
+      });
+      final payload = jsonEncode({
+        'movementId': movementId, 'productId': productId,
+        'productName': product['name'], 'quantityDelta': quantityDelta,
+        'reason': reason.trim(), 'outletId': outletId,
+      });
+      await txn.insert('sync_outbox', {
+        'event_id': eventId, 'business_id': businessId,
+        'aggregate_type': 'inventory', 'aggregate_id': movementId,
+        'event_type': 'InventoryAdjusted', 'schema_version': 1,
+        'payload_json': payload, 'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending', 'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '$movementId-audit', 'business_id': businessId,
+        'action': 'inventory.adjusted', 'entity_type': 'product',
+        'entity_id': productId,
+        'metadata_json': jsonEncode({'quantityDelta': quantityDelta, 'reason': reason.trim()}),
+        'occurred_at_utc': now,
+      });
+    });
+  }
+
   Future<Map<String, Object?>?> getActiveShift(String businessId, String outletId) async {
     final rows = await database.query(
       'shifts',
