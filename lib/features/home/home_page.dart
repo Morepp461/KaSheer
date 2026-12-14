@@ -10,6 +10,7 @@ import '../settings/settings_page.dart';
 import '../shifts/shift_page.dart';
 import '../finance/finance_page.dart';
 import '../contacts/contacts_page.dart';
+import '../more/more_page.dart';
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -111,6 +112,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       FinancePage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       ContactsPage(businessId: _businessId!),
       SettingsPage(businessId: _businessId!),
+      MorePage(onNavigate: (index) => setState(() => _index = index)),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
     return Scaffold(
@@ -139,23 +141,21 @@ class _HomePageState extends ConsumerState<HomePage> {
                 NavigationRailDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: Text('Keuangan')),
                 NavigationRailDestination(icon: Icon(Icons.contacts_outlined), selectedIcon: Icon(Icons.contacts), label: Text('Kontak')),
                 NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Pengaturan')),
+                NavigationRailDestination(icon: Icon(Icons.more_horiz), selectedIcon: Icon(Icons.more_horiz), label: Text('Lainnya')),
               ],
             ),
           Expanded(child: IndexedStack(index: _index, children: pages)),
         ],
       ),
       bottomNavigationBar: wide ? null : NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
+        selectedIndex: _index < 4 ? _index : 4,
+        onDestinationSelected: (value) => setState(() => _index = value == 4 ? 8 : value),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'Produk'),
           NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), label: 'Kasir'),
           NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Penjualan'),
-          NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), label: 'Shift'),
-          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Keuangan'),
-          NavigationDestination(icon: Icon(Icons.contacts_outlined), label: 'Kontak'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Pengaturan'),
+          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'Lainnya'),
         ],
       ),
     );
