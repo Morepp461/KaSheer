@@ -58,6 +58,9 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
         quantityDelta: adjustment.quantityDelta,
         reason: adjustment.reason,
         eventId: const Uuid().v4(),
+        barcode: form.barcode,
+        unit: form.unit,
+        trackInventory: form.trackInventory,
       );
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Stok berhasil disesuaikan.')));
@@ -117,7 +120,7 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
               child: ListTile(
                 leading: CircleAvatar(child: Text((product['name'] as String).isEmpty ? '?' : (product['name'] as String)[0].toUpperCase())),
                 title: Text(product['name'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text('SKU: ${product['sku']} · Stok: ${product['stock']}'),
+                subtitle: Text('${(product['track_inventory'] as int) == 1 ? 'Produk' : 'Jasa'} · SKU: ${product['sku']} · ${product['barcode'] == null ? '' : 'Barcode: ${product['barcode']} · '}${(product['track_inventory'] as int) == 1 ? 'Stok: ${product['stock']} ${product['unit']}' : 'Tidak melacak stok'}'),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   Text(formatMoney(product['price_minor'] as int, widget.currency), style: const TextStyle(fontWeight: FontWeight.bold)),
                   IconButton(tooltip: 'Sesuaikan stok', onPressed: () => _adjustStock(product), icon: const Icon(Icons.tune)),
@@ -132,11 +135,23 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
 }
 
 class _ProductInput {
-  const _ProductInput({required this.sku, required this.name, required this.priceMinor, required this.openingStock});
+  const _ProductInput({
+    required this.sku,
+    required this.name,
+    required this.barcode,
+    required this.unit,
+    required this.priceMinor,
+    required this.openingStock,
+    required this.trackInventory,
+  });
+
   final String sku;
   final String name;
+  final String? barcode;
+  final String unit;
   final int priceMinor;
   final int openingStock;
+  final bool trackInventory;
 }
 
 class _ProductDialog extends StatefulWidget {
@@ -151,12 +166,20 @@ class _ProductDialogState extends State<_ProductDialog> {
   final _key = GlobalKey<FormState>();
   final _sku = TextEditingController();
   final _name = TextEditingController();
+  final _barcode = TextEditingController();
+  final _unit = TextEditingController(text: 'pcs');
   final _price = TextEditingController();
   final _stock = TextEditingController(text: '0');
+  String _type = 'product';
 
   @override
   void dispose() {
-    _sku.dispose(); _name.dispose(); _price.dispose(); _stock.dispose();
+    _sku.dispose();
+    _name.dispose();
+    _barcode.dispose();
+    _unit.dispose();
+    _price.dispose();
+    _stock.dispose();
     super.dispose();
   }
 
@@ -164,38 +187,112 @@ class _ProductDialogState extends State<_ProductDialog> {
     if (!_key.currentState!.validate()) return;
     try {
       final price = parseMoneyToMinor(_price.text, widget.currency);
-      final stock = int.parse(_stock.text);
-      Navigator.of(context).pop(_ProductInput(sku: _sku.text.trim(), name: _name.text.trim(), priceMinor: price, openingStock: stock));
+      final stock = _type == 'service' ? 0 : int.parse(_stock.text);
+      Navigator.of(context).pop(_ProductInput(
+        sku: _sku.text.trim(),
+        name: _name.text.trim(),
+        barcode: _barcode.text.trim().isEmpty ? null : _barcode.text.trim(),
+        unit: _unit.text.trim().isEmpty ? 'pcs' : _unit.text.trim(),
+        priceMinor: price,
+        openingStock: stock,
+        trackInventory: _type == 'product',
+      ));
     } catch (error) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Tambah produk'),
-    content: SizedBox(
-      width: 420,
-      child: Form(
-        key: _key,
-        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextFormField(controller: _name, decoration: const InputDecoration(labelText: 'Nama produk'), validator: (v) => v == null || v.trim().isEmpty ? 'Wajib diisi.' : null),
-          const SizedBox(height: 12),
-          TextFormField(controller: _sku, decoration: const InputDecoration(labelText: 'SKU / kode produk'), validator: (v) => v == null || v.trim().isEmpty ? 'Wajib diisi.' : null),
-          const SizedBox(height: 12),
-          TextFormField(controller: _price, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'Harga jual (${widget.currency})'), validator: (v) => v == null || v.trim().isEmpty ? 'Wajib diisi.' : null),
-          const SizedBox(height: 12),
-          TextFormField(controller: _stock, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stok awal (unit)'), validator: (v) => int.tryParse(v ?? '') == null || int.parse(v!) < 0 ? 'Masukkan stok bulat minimal 0.' : null),
-        ])),
-      ),
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-      FilledButton(onPressed: _submit, child: const Text('Simpan')),
-    ],
-  );
+        title: const Text('Tambah item katalog'),
+        content: SizedBox(
+          width: 420,
+          child: Form(
+            key: _key,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: _type,
+                    decoration: const InputDecoration(labelText: 'Jenis item'),
+                    items: const [
+                      DropdownMenuItem(value: 'product', child: Text('Produk fisik')),
+                      DropdownMenuItem(value: 'service', child: Text('Jasa / layanan')),
+                    ],
+                    onChanged: (value) => setState(() {
+                      _type = value ?? 'product';
+                      if (_type == 'service') _stock.text = '0';
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _name,
+                    decoration: const InputDecoration(labelText: 'Nama item'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Wajib diisi.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _sku,
+                    decoration: const InputDecoration(labelText: 'SKU / kode item'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Wajib diisi.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _barcode,
+                    decoration: const InputDecoration(labelText: 'Barcode (opsional)'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _unit,
+                    decoration: const InputDecoration(labelText: 'Satuan (contoh: pcs, kg, jam)'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Satuan wajib diisi.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _price,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(labelText: 'Harga jual (${widget.currency})'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Wajib diisi.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _stock,
+                    enabled: _type == 'product',
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Stok awal'),
+                    validator: (value) {
+                      if (_type == 'service') return null;
+                      final stock = int.tryParse(value ?? '');
+                      return stock == null || stock < 0
+                          ? 'Masukkan stok bulat minimal 0.'
+                          : null;
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Batal'),
+          ),
+          FilledButton(onPressed: _submit, child: const Text('Simpan')),
+        ],
+      );
 }
-
 
 class _StockAdjustment {
   const _StockAdjustment({required this.quantityDelta, required this.reason});
