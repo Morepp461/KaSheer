@@ -715,6 +715,54 @@ class LocalDatabase {
           orderBy: 'created_at_utc DESC', limit: 100);
 
 
+  Future<Map<String, Object?>?> getSaleReceipt(
+    String saleId,
+    String businessId,
+  ) async {
+    final sales = await database.query(
+      'sales',
+      where: 'id = ? AND business_id = ?',
+      whereArgs: [saleId, businessId],
+      limit: 1,
+    );
+    if (sales.isEmpty) return null;
+    final lines = await database.query(
+      'sale_lines',
+      where: 'sale_id = ?',
+      whereArgs: [saleId],
+      orderBy: 'rowid ASC',
+    );
+    final payments = await database.query(
+      'payments',
+      where: 'sale_id = ?',
+      whereArgs: [saleId],
+      orderBy: 'created_at_utc ASC',
+    );
+    final refunds = await database.query(
+      'refunds',
+      where: 'sale_id = ?',
+      whereArgs: [saleId],
+      orderBy: 'created_at_utc ASC',
+    );
+    final refundPayments = <Map<String, Object?>>[];
+    for (final refund in refunds) {
+      final rows = await database.query(
+        'refund_payments',
+        where: 'refund_id = ?',
+        whereArgs: [refund['id']],
+        orderBy: 'created_at_utc ASC',
+      );
+      refundPayments.addAll(rows);
+    }
+    return {
+      'sale': sales.first,
+      'lines': lines,
+      'payments': payments,
+      'refunds': refunds,
+      'refundPayments': refundPayments,
+    };
+  }
+
   Future<void> completeCashSale({
     required String saleId,
     required String receiptNumber,
