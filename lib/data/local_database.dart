@@ -800,20 +800,31 @@ class LocalDatabase {
         throw FormatException('Tabel ekspor tidak dikenal: $key');
       }
     }
-    final businessRows = rawTables['businesses'];
-    if (businessRows is! List ||
-        businessRows.length != 1 ||
-        businessRows.first is! Map ||
-        businessRows.first['id'] != businessId) {
-      throw const FormatException('Workspace dalam file ekspor tidak valid.');
-    }
-
-    List<Map> validatedRows(String table) {
-      final rows = rawTables[table] ?? const [];
-      if (rows is! List || rows.any((row) => row is! Map)) {
+    List<Map<String, Object?>> validatedRows(String table) {
+      final rawRows = rawTables[table] ?? <Object?>[];
+      if (rawRows is! List) {
         throw FormatException('Data tabel $table tidak valid.');
       }
-      return rows.cast<Map>();
+      final rows = <Map<String, Object?>>[];
+      for (final rawRow in rawRows) {
+        if (rawRow is! Map) {
+          throw FormatException('Baris tabel $table tidak valid.');
+        }
+        final row = <String, Object?>{};
+        for (final entry in rawRow.entries) {
+          if (entry.key is! String) {
+            throw FormatException('Kolom tabel $table tidak valid.');
+          }
+          row[entry.key as String] = entry.value;
+        }
+        rows.add(row);
+      }
+      return rows;
+    }
+
+    final businessRows = validatedRows('businesses');
+    if (businessRows.length != 1 || businessRows.first['id'] != businessId) {
+      throw const FormatException('Workspace dalam file ekspor tidak valid.');
     }
 
     const businessScopedTables = [
@@ -912,21 +923,7 @@ class LocalDatabase {
       }
 
       for (final table in allowedTables) {
-        final rawRows = rawTables[table] ?? const [];
-        if (rawRows is! List) {
-          throw FormatException('Data tabel $table tidak valid.');
-        }
-        for (final rawRow in rawRows) {
-          if (rawRow is! Map) {
-            throw FormatException('Baris tabel $table tidak valid.');
-          }
-          final row = <String, Object?>{};
-          for (final entry in rawRow.entries) {
-            if (entry.key is! String) {
-              throw FormatException('Kolom tabel $table tidak valid.');
-            }
-            row[entry.key as String] = entry.value as Object?;
-          }
+        for (final row in validatedRows(table)) {
           await txn.insert(
             table,
             row,
