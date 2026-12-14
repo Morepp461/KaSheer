@@ -715,6 +715,113 @@ class LocalDatabase {
           orderBy: 'created_at_utc DESC', limit: 100);
 
 
+  Future<String> importBusinessDataJson(String content) async {
+    if (content.length > 50 * 1024 * 1024) {
+      throw const FormatException('File ekspor melebihi batas 50 MB.');
+    }
+    final decoded = jsonDecode(content);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['format'] != 'kasheer.business-export' ||
+        decoded['version'] != 1 ||
+        decoded['schemaVersion'] != 1) {
+      throw const FormatException('Format atau versi ekspor KaSheer tidak didukung.');
+    }
+    final businessId = decoded['businessId'];
+    final rawTables = decoded['tables'];
+    if (businessId is! String ||
+        businessId.isEmpty ||
+        rawTables is! Map<String, dynamic>) {
+      throw const FormatException('Metadata ekspor tidak lengkap.');
+    }
+    const allowedTables = [
+      'module_catalog',
+      'businesses',
+      'outlets',
+      'products',
+      'sales',
+      'sale_lines',
+      'payments',
+      'refunds',
+      'refund_lines',
+      'refund_payments',
+      'inventory_movements',
+      'shifts',
+      'cash_movements',
+      'expenses',
+      'customers',
+      'suppliers',
+      'workspace_modules',
+      'audit_logs',
+    ];
+    for (final key in rawTables.keys) {
+      if (!allowedTables.contains(key)) {
+        throw FormatException('Tabel ekspor tidak dikenal: $key');
+      }
+    }
+    final businessRows = rawTables['businesses'];
+    if (businessRows is! List ||
+        businessRows.length != 1 ||
+        businessRows.first is! Map ||
+        businessRows.first['id'] != businessId) {
+      throw const FormatException('Workspace dalam file ekspor tidak valid.');
+    }
+
+    return database.transaction((txn) async {
+      final existing = await txn.query(
+        'businesses',
+        where: 'id = ?',
+        whereArgs: [businessId],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        throw StateError(
+          'Workspace dengan ID ini sudah ada. Impor dibatalkan tanpa mengubah data.',
+        );
+      }
+
+      for (final table in allowedTables) {
+        final rawRows = rawTables[table] ?? const [];
+        if (rawRows is! List) {
+          throw FormatException('Data tabel $table tidak valid.');
+        }
+        for (final rawRow in rawRows) {
+          if (rawRow is! Map) {
+            throw FormatException('Baris tabel $table tidak valid.');
+          }
+          final row = <String, Object?>{};
+          for (final entry in rawRow.entries) {
+            if (entry.key is! String) {
+              throw FormatException('Kolom tabel $table tidak valid.');
+            }
+            row[entry.key as String] = entry.value as Object?;
+          }
+          await txn.insert(
+            table,
+            row,
+            conflictAlgorithm: table == 'module_catalog'
+                ? ConflictAlgorithm.ignore
+                : ConflictAlgorithm.abort,
+          );
+        }
+      }
+
+      final now = DateTime.now().toUtc().toIso8601String();
+      await txn.insert('audit_logs', {
+        'id': const Uuid().v4(),
+        'business_id': businessId,
+        'action': 'business.data_imported',
+        'entity_type': 'business',
+        'entity_id': businessId,
+        'metadata_json': jsonEncode({
+          'format': 'kasheer.business-export',
+          'version': 1,
+        }),
+        'occurred_at_utc': now,
+      });
+      return businessId;
+    });
+  }
+
   Future<String> exportBusinessDataJson(String businessId) async {
     return database.transaction((txn) async {
       final businesses = await txn.query(
