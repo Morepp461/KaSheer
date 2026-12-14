@@ -8,7 +8,7 @@ The product baseline is defined by the approved KaSheer Documentation v1.0. Lock
 Android, iOS/iPadOS, Windows, macOS, and Linux. Each platform is enabled only after its build and acceptance checks pass.
 
 ## Current implementation
-The current foundation provides single-device offline POS workflows, encrypted local storage, encrypted backup/restore, and an outbound sync outbox with an authenticated HTTPS transport adapter. The current workspace sync flow does not yet perform inbound event application, LAN discovery, or multi-device pairing. A customer-operated relay and the remaining sync security requirements are still required for real multi-device sync.
+The current foundation provides single-device offline POS workflows, receipt preview/share export, sales and stock reports, JSON business workspace import/export, encrypted local storage, schema v1→v2 migration, encrypted backup/restore, and an outbound sync outbox with an authenticated HTTPS transport adapter. The current workspace sync flow does not yet perform inbound event application, LAN discovery, or multi-device pairing. A customer-operated relay and the remaining sync security requirements are still required for real multi-device sync.
 
 ## Development
 - Flutter stable SDK: 3.50.3 baseline
