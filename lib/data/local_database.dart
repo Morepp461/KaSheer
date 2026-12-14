@@ -426,6 +426,438 @@ class LocalDatabase {
     );
   }
 
+  /// Applies supported incoming business events exactly once. Each event's
+  /// business effects, audit record and inbox status are committed atomically.
+  /// Unsupported or inconsistent events are preserved as open conflicts.
+  Future<Map<String, int>> applyPendingSyncEvents({
+    required String businessId,
+    int limit = 100,
+  }) async {
+    final pending = await database.query(
+      'sync_inbox',
+      where: 'business_id = ? AND status = ?',
+      whereArgs: [businessId, 'received'],
+      orderBy: 'origin_device_id ASC, origin_sequence ASC',
+      limit: limit,
+    );
+    var applied = 0;
+    var conflicted = 0;
+
+    for (final event in pending) {
+      final eventId = event['event_id'] as String;
+      final payloadJson = event['payload_json'] as String;
+      final originDeviceId = event['origin_device_id'] as String;
+      final eventType = event['event_type'] as String;
+      final aggregateType = event['aggregate_type'] as String;
+      final aggregateId = event['aggregate_id'] as String;
+      final occurredAt = (event['created_at_utc'] as String?) ??
+          (event['received_at_utc'] as String);
+      try {
+        final decoded = jsonDecode(payloadJson);
+        if (decoded is! Map<String, dynamic>) {
+          throw const FormatException('Event payload must be a JSON object.');
+        }
+        final payload = decoded;
+        String stringValue(String key) {
+          final value = payload[key];
+          if (value is! String || value.isEmpty) {
+            throw FormatException('Missing or invalid $key in $eventType.');
+          }
+          return value;
+        }
+        int intValue(String key) {
+          final value = payload[key];
+          if (value is! int) throw FormatException('Missing or invalid $key in $eventType.');
+          return value;
+        }
+
+        await database.transaction((txn) async {
+          final current = await txn.query(
+            'sync_inbox',
+            columns: ['status'],
+            where: 'event_id = ?',
+            whereArgs: [eventId],
+            limit: 1,
+          );
+          if (current.isEmpty || current.first['status'] != 'received') return;
+
+          switch (eventType) {
+            case 'ProductCreated':
+              final productId = stringValue('productId');
+              final outletId = stringValue('outletId');
+              final existing = await txn.query('products', where: 'id = ?', whereArgs: [productId], limit: 1);
+              if (existing.isNotEmpty) throw StateError('Product ID already exists.');
+              await txn.insert('products', {
+                'id': productId,
+                'business_id': businessId,
+                'outlet_id': outletId,
+                'sku': stringValue('sku'),
+                'name': stringValue('name'),
+                'unit': (payload['unit'] as String?) ?? 'pcs',
+                'price_minor': intValue('priceMinor'),
+                'cost_minor': (payload['costMinor'] as int?) ?? 0,
+                'currency_code': stringValue('currencyCode'),
+                'track_inventory': payload['trackInventory'] == false ? 0 : 1,
+                'created_at_utc': occurredAt,
+                'updated_at_utc': occurredAt,
+              });
+              final openingStock = (payload['openingStock'] as int?) ?? 0;
+              if (openingStock < 0) throw StateError('Opening stock cannot be negative.');
+              if (openingStock > 0) {
+                await txn.insert('inventory_movements', {
+                  'id': '$productId-opening',
+                  'business_id': businessId,
+                  'outlet_id': outletId,
+                  'product_id': productId,
+                  'movement_type': 'opening_balance',
+                  'quantity_scaled': openingStock,
+                  'quantity_scale': 1,
+                  'reference_type': 'product',
+                  'reference_id': productId,
+                  'occurred_at_utc': occurredAt,
+                });
+              }
+              break;
+
+            case 'InventoryAdjusted':
+              final productId = stringValue('productId');
+              final outletId = stringValue('outletId');
+              final movementId = stringValue('movementId');
+              final product = await txn.query(
+                'products',
+                where: 'id = ? AND business_id = ?',
+                whereArgs: [productId, businessId],
+                limit: 1,
+              );
+              if (product.isEmpty) throw StateError('Inventory adjustment references an unknown product.');
+              final delta = intValue('quantityDelta');
+              if (delta == 0) throw StateError('Inventory adjustment cannot be zero.');
+              await txn.insert('inventory_movements', {
+                'id': movementId,
+                'business_id': businessId,
+                'outlet_id': outletId,
+                'product_id': productId,
+                'movement_type': 'adjustment',
+                'quantity_scaled': delta,
+                'quantity_scale': 1,
+                'reference_type': 'remote_adjustment',
+                'reference_id': eventId,
+                'occurred_at_utc': occurredAt,
+              });
+              break;
+
+            case 'CustomerCreated':
+              await txn.insert('customers', {
+                'id': stringValue('customerId'),
+                'business_id': businessId,
+                'name': stringValue('name'),
+                'phone': payload['phone'],
+                'email': payload['email'],
+                'created_at_utc': occurredAt,
+              });
+              break;
+
+            case 'SupplierCreated':
+              await txn.insert('suppliers', {
+                'id': stringValue('supplierId'),
+                'business_id': businessId,
+                'name': stringValue('name'),
+                'phone': payload['phone'],
+                'email': payload['email'],
+                'created_at_utc': occurredAt,
+              });
+              break;
+
+            case 'ShiftOpened':
+              final shiftId = stringValue('shiftId');
+              final outletId = stringValue('outletId');
+              final opening = intValue('openingFloatMinor');
+              if (opening < 0) throw StateError('Opening float cannot be negative.');
+              await txn.insert('shifts', {
+                'id': shiftId,
+                'business_id': businessId,
+                'outlet_id': outletId,
+                'opening_float_minor': opening,
+                'status': 'open',
+                'opened_at_utc': (payload['openedAtUtc'] as String?) ?? occurredAt,
+              });
+              await txn.insert('cash_movements', {
+                'id': '$shiftId-opening',
+                'shift_id': shiftId,
+                'movement_type': 'opening_float',
+                'amount_minor': opening,
+                'reason': 'Remote shift opening',
+                'created_at_utc': occurredAt,
+              });
+              break;
+
+            case 'ShiftClosed':
+              final shiftId = stringValue('shiftId');
+              final shifts = await txn.query(
+                'shifts',
+                where: 'id = ? AND business_id = ? AND status = ?',
+                whereArgs: [shiftId, businessId, 'open'],
+                limit: 1,
+              );
+              if (shifts.isEmpty) throw StateError('Shift close arrived without its opening event.');
+              final counted = intValue('closingCountMinor');
+              final expected = intValue('expectedMinor');
+              final variance = intValue('varianceMinor');
+              if (counted < 0 || counted - expected != variance) {
+                throw StateError('Shift close reconciliation values are inconsistent.');
+              }
+              await txn.update('shifts', {
+                'closing_count_minor': counted,
+                'variance_minor': variance,
+                'status': 'closed',
+                'closed_at_utc': (payload['closedAtUtc'] as String?) ?? occurredAt,
+              }, where: 'id = ?', whereArgs: [shiftId]);
+              await txn.insert('cash_movements', {
+                'id': '$shiftId-closing',
+                'shift_id': shiftId,
+                'movement_type': 'closing_count',
+                'amount_minor': counted,
+                'reason': 'Remote shift closing',
+                'created_at_utc': occurredAt,
+              });
+              break;
+
+            case 'CashMovementRecorded':
+              final shiftId = stringValue('shiftId');
+              final shift = await txn.query('shifts', where: 'id = ? AND business_id = ?', whereArgs: [shiftId, businessId], limit: 1);
+              if (shift.isEmpty) throw StateError('Cash movement references an unknown shift.');
+              await txn.insert('cash_movements', {
+                'id': stringValue('movementId'),
+                'shift_id': shiftId,
+                'movement_type': stringValue('movementType'),
+                'amount_minor': intValue('amountMinor'),
+                'reason': stringValue('reason'),
+                'created_at_utc': occurredAt,
+              });
+              break;
+
+            case 'SaleCompleted':
+              final saleId = stringValue('saleId');
+              final outletId = stringValue('outletId');
+              final shiftId = stringValue('shiftId');
+              final currency = stringValue('currency');
+              final subtotal = intValue('subtotalMinor');
+              final shift = await txn.query('shifts', where: 'id = ? AND business_id = ?', whereArgs: [shiftId, businessId], limit: 1);
+              if (shift.isEmpty) throw StateError('Sale arrived before its cash shift opening.');
+              final lines = payload['lines'];
+              if (lines is! List || lines.isEmpty) throw StateError('Sale has no line items.');
+              await txn.insert('sales', {
+                'id': saleId,
+                'business_id': businessId,
+                'outlet_id': outletId,
+                'receipt_number': stringValue('receiptNumber'),
+                'status': 'completed',
+                'subtotal_minor': subtotal,
+                'discount_minor': 0,
+                'tax_minor': 0,
+                'total_minor': subtotal,
+                'currency_code': currency,
+                'created_at_utc': occurredAt,
+              });
+              var lineIndex = 0;
+              for (final rawLine in lines) {
+                if (rawLine is! Map<String, dynamic>) throw StateError('Sale line is invalid.');
+                lineIndex++;
+                final productId = rawLine['productId'] as String?;
+                final quantity = rawLine['quantity'] as int;
+                final price = rawLine['price'] as int;
+                final lineTotal = rawLine['lineTotal'] as int;
+                final tracks = rawLine['tracksInventory'] == true;
+                await txn.insert('sale_lines', {
+                  'id': '$saleId-line-$lineIndex',
+                  'sale_id': saleId,
+                  'product_id': productId,
+                  'description_snapshot': rawLine['name'] as String,
+                  'quantity_scaled': quantity,
+                  'quantity_scale': 1,
+                  'unit_price_minor': price,
+                  'line_total_minor': lineTotal,
+                  'currency_code': currency,
+                });
+                if (tracks) {
+                  if (productId == null) throw StateError('Tracked sale line has no product reference.');
+                  await txn.insert('inventory_movements', {
+                    'id': '$saleId-stock-$lineIndex',
+                    'business_id': businessId,
+                    'outlet_id': outletId,
+                    'product_id': productId,
+                    'movement_type': 'sale',
+                    'quantity_scaled': -quantity,
+                    'quantity_scale': 1,
+                    'reference_type': 'sale',
+                    'reference_id': saleId,
+                    'occurred_at_utc': occurredAt,
+                  });
+                }
+              }
+              await txn.insert('payments', {
+                'id': '$saleId-payment-remote',
+                'sale_id': saleId,
+                'method': 'cash',
+                'amount_minor': subtotal,
+                'currency_code': currency,
+                'status': 'completed',
+                'created_at_utc': occurredAt,
+              });
+              await txn.insert('cash_movements', {
+                'id': '$saleId-cash',
+                'shift_id': shiftId,
+                'movement_type': 'cash_sale',
+                'amount_minor': subtotal,
+                'reason': 'Remote sale $saleId',
+                'created_at_utc': occurredAt,
+              });
+              break;
+
+            case 'ExpenseRecorded':
+              final expenseId = stringValue('expenseId');
+              final outletId = stringValue('outletId');
+              final amount = intValue('amountMinor');
+              final paymentMethod = stringValue('paymentMethod');
+              await txn.insert('expenses', {
+                'id': expenseId,
+                'business_id': businessId,
+                'outlet_id': outletId,
+                'category': stringValue('category'),
+                'amount_minor': amount,
+                'currency_code': stringValue('currencyCode'),
+                'description': stringValue('description'),
+                'occurred_at_utc': occurredAt,
+              });
+              if (paymentMethod == 'cash') {
+                final shiftId = stringValue('shiftId');
+                final shift = await txn.query('shifts', where: 'id = ? AND business_id = ?', whereArgs: [shiftId, businessId], limit: 1);
+                if (shift.isEmpty) throw StateError('Cash expense arrived before its shift opening.');
+                await txn.insert('cash_movements', {
+                  'id': '$expenseId-cash',
+                  'shift_id': shiftId,
+                  'movement_type': 'cash_out',
+                  'amount_minor': -amount,
+                  'reason': 'Remote expense: ${stringValue('description')}',
+                  'created_at_utc': occurredAt,
+                });
+              }
+              break;
+
+            case 'SaleRefunded':
+              final refundId = stringValue('refundId');
+              final saleId = stringValue('saleId');
+              final sales = await txn.query('sales', where: 'id = ? AND business_id = ? AND status = ?', whereArgs: [saleId, businessId, 'completed'], limit: 1);
+              if (sales.isEmpty) throw StateError('Refund arrived without its completed sale.');
+              final amount = intValue('amountMinor');
+              final method = stringValue('method');
+              final refundLines = payload['lines'];
+              if (refundLines is! List) throw StateError('Refund lines are invalid.');
+              await txn.insert('refunds', {
+                'id': refundId,
+                'sale_id': saleId,
+                'amount_minor': amount,
+                'reason': stringValue('reason'),
+                'status': 'completed',
+                'created_at_utc': occurredAt,
+              });
+              var refundIndex = 0;
+              for (final rawLine in refundLines) {
+                if (rawLine is! Map<String, dynamic>) throw StateError('Refund line is invalid.');
+                refundIndex++;
+                final saleLineId = '$saleId-line-$refundIndex';
+                final productId = rawLine['productId'] as String?;
+                final quantity = rawLine['quantity'] as int;
+                final lineAmount = rawLine['amountMinor'] as int;
+                await txn.insert('refund_lines', {
+                  'id': '$refundId-line-$refundIndex',
+                  'refund_id': refundId,
+                  'sale_line_id': saleLineId,
+                  'product_id': productId,
+                  'quantity_scaled': quantity,
+                  'amount_minor': lineAmount,
+                });
+                if (payload['restockItems'] == true && productId != null) {
+                  await txn.insert('inventory_movements', {
+                    'id': '$refundId-stock-$refundIndex',
+                    'business_id': businessId,
+                    'outlet_id': (payload['outletId'] as String?) ?? (sales.first['outlet_id'] as String),
+                    'product_id': productId,
+                    'movement_type': 'customer_return',
+                    'quantity_scaled': quantity,
+                    'quantity_scale': 1,
+                    'reference_type': 'refund',
+                    'reference_id': refundId,
+                    'occurred_at_utc': occurredAt,
+                  });
+                }
+              }
+              await txn.insert('refund_payments', {
+                'id': '$refundId-payment',
+                'refund_id': refundId,
+                'method': method,
+                'amount_minor': amount,
+                'currency_code': stringValue('currencyCode'),
+                'status': 'completed',
+                'created_at_utc': occurredAt,
+              });
+              if (method == 'cash') {
+                final shiftId = stringValue('shiftId');
+                final shift = await txn.query('shifts', where: 'id = ? AND business_id = ?', whereArgs: [shiftId, businessId], limit: 1);
+                if (shift.isEmpty) throw StateError('Cash refund arrived before its shift opening.');
+                await txn.insert('cash_movements', {
+                  'id': '$refundId-cash',
+                  'shift_id': shiftId,
+                  'movement_type': 'cash_out',
+                  'amount_minor': -amount,
+                  'reason': 'Remote refund $refundId',
+                  'created_at_utc': occurredAt,
+                });
+              }
+              await txn.update('sales', {'status': 'refunded'}, where: 'id = ?', whereArgs: [saleId]);
+              break;
+
+            default:
+              throw StateError('Unsupported sync event type: $eventType');
+          }
+
+          await txn.insert('audit_logs', {
+            'id': '$eventId-remote-audit',
+            'business_id': businessId,
+            'device_id': originDeviceId,
+            'action': 'sync.event_applied',
+            'entity_type': aggregateType,
+            'entity_id': aggregateId,
+            'metadata_json': payloadJson,
+            'occurred_at_utc': occurredAt,
+          });
+          await txn.update('sync_inbox', {
+            'status': 'applied',
+            'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
+          }, where: 'event_id = ? AND status = ?', whereArgs: [eventId, 'received']);
+        });
+        applied++;
+      } catch (error) {
+        await database.transaction((txn) async {
+          await txn.insert('sync_conflicts', {
+            'id': const Uuid().v4(),
+            'business_id': businessId,
+            'event_id': eventId,
+            'aggregate_type': aggregateType,
+            'aggregate_id': aggregateId,
+            'reason': error.toString(),
+            'payload_json': payloadJson,
+            'status': 'open',
+            'created_at_utc': DateTime.now().toUtc().toIso8601String(),
+          });
+          await txn.update('sync_inbox', {'status': 'conflict'}, where: 'event_id = ? AND status = ?', whereArgs: [eventId, 'received']);
+        });
+        conflicted++;
+      }
+    }
+    return {'applied': applied, 'conflict': conflicted};
+  }
+
   Future<Map<String, int>> getSyncInboxSummary(String businessId) async {
     final rows = await database.rawQuery(
       'SELECT status, COUNT(*) AS total FROM sync_inbox WHERE business_id = ? GROUP BY status',
