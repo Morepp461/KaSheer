@@ -464,7 +464,8 @@ class LocalDatabase {
   Future<void> createProduct({
     required String id, required String businessId, required String outletId,
     required String sku, required String name, required int priceMinor,
-    required int openingStock, required String currencyCode, String unit = 'pcs',
+    required int openingStock, required String currencyCode,
+    required String eventId, String unit = 'pcs',
   }) async {
     if (priceMinor < 0 || openingStock < 0 || sku.trim().isEmpty || name.trim().isEmpty) {
       throw ArgumentError('Product details, price, and opening stock are invalid.');
@@ -485,6 +486,28 @@ class LocalDatabase {
           'reference_type': 'product', 'reference_id': id, 'occurred_at_utc': now,
         });
       }
+      final payload = jsonEncode({
+        'productId': id,
+        'outletId': outletId,
+        'sku': sku.trim(),
+        'name': name.trim(),
+        'priceMinor': priceMinor,
+        'openingStock': openingStock,
+        'currencyCode': currencyCode,
+        'unit': unit,
+      });
+      await txn.insert('sync_outbox', {
+        'event_id': eventId,
+        'business_id': businessId,
+        'aggregate_type': 'product',
+        'aggregate_id': id,
+        'event_type': 'ProductCreated',
+        'schema_version': 1,
+        'payload_json': payload,
+        'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending',
+        'created_at_utc': now,
+      });
       await txn.insert('audit_logs', {
         'id': '${id}_created', 'business_id': businessId, 'action': 'product.created',
         'entity_type': 'product', 'entity_id': id,
