@@ -13,6 +13,8 @@ void main() {
       expect(parseMoneyToMinor('12,50', 'EUR'), 1250);
       expect(parseMoneyToMinor('1,234.56', 'USD'), 123456);
       expect(parseMoneyToMinor('1.234,56', 'EUR'), 123456);
+      expect(parseMoneyToMinor('12,500', 'USD'), 1250000);
+      expect(parseMoneyToMinor('1.234', 'EUR'), 123400);
     });
 
     test('rejects excessive decimal precision', () {
