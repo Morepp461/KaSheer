@@ -22,7 +22,7 @@ First-time setup (generates the native runner folders):
 bash tool/bootstrap_platforms.sh android,ios,windows,macos,linux
 flutter pub get
 dart format .
-flutter analyze
+flutter analyze --no-fatal-infos
 flutter test
 flutter run
 ```
