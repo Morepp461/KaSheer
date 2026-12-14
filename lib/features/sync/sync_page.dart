@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/local_database.dart';
@@ -18,11 +19,15 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   final _endpoint = TextEditingController();
   final _token = TextEditingController();
   final _secret = TextEditingController();
+  final _peerDeviceId = TextEditingController();
+  final _peerName = TextEditingController();
   Map<String, int> _summary = {};
   Map<String, int> _inboxSummary = {};
   List<Map<String, Object?>> _events = [];
   List<Map<String, Object?>> _incomingEvents = [];
   List<Map<String, Object?>> _conflicts = [];
+  List<Map<String, Object?>> _devices = [];
+  String? _localDeviceId;
   bool _loading = true;
   bool _saving = false;
   bool _syncing = false;
@@ -39,6 +44,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     _endpoint.dispose();
     _token.dispose();
     _secret.dispose();
+    _peerDeviceId.dispose();
+    _peerName.dispose();
     super.dispose();
   }
 
@@ -50,10 +57,12 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       db.getSyncInboxSummary(widget.businessId),
       db.listIncomingSyncEvents(businessId: widget.businessId),
       db.listSyncConflicts(widget.businessId),
+      db.listDevices(widget.businessId),
       SyncConnectionSettings.load(),
     ]);
     final conflicts = values[4] as List<Map<String, Object?>>;
-    final settings = values[5] as SyncConnectionSettings?;
+    final devices = values[5] as List<Map<String, Object?>>;
+    final settings = values[6] as SyncConnectionSettings?;
     if (mounted) {
       setState(() {
         _summary = values[0] as Map<String, int>;
@@ -61,6 +70,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         _inboxSummary = values[2] as Map<String, int>;
         _incomingEvents = values[3] as List<Map<String, Object?>>;
         _conflicts = conflicts;
+        _devices = devices;
+        _localDeviceId = db.localDeviceId;
         if (settings != null) {
           _endpoint.text = settings.endpoint.toString();
           _token.text = settings.bearerToken;
@@ -91,6 +102,47 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _addTrustedDevice() async {
+    try {
+      await ref.read(localDatabaseProvider).registerTrustedDevice(
+        businessId: widget.businessId,
+        deviceId: _peerDeviceId.text,
+        deviceName: _peerName.text,
+        platform: 'manual',
+      );
+      _peerDeviceId.clear();
+      _peerName.clear();
+      if (mounted) setState(() => _statusMessage = 'Perangkat ditambahkan ke daftar tepercaya lokal. Relay tetap wajib memvalidasi token perangkat.');
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _statusMessage = 'Perangkat belum ditambahkan: $error');
+    }
+  }
+
+  Future<void> _revokeDevice(String deviceId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cabut akses perangkat?'),
+        content: const Text('Perangkat ini tidak lagi diterima sebagai sumber event pada workspace ini.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Cabut akses')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(localDatabaseProvider).revokeTrustedDevice(
+        businessId: widget.businessId,
+        deviceId: deviceId,
+      );
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _statusMessage = 'Akses perangkat gagal dicabut: $error');
     }
   }
 
@@ -212,6 +264,59 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   const SizedBox(height: 10),
                   SelectableText(_statusMessage!),
                 ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Perangkat tepercaya', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                const Text('Bagikan ID perangkat ini melalui kanal tepercaya. Tambahkan ID perangkat lain hanya setelah diverifikasi. Ini adalah daftar kepercayaan lokal, bukan pengganti autentikasi relay.'),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: SelectableText(_localDeviceId ?? 'Memuat ID perangkat...')),
+                    IconButton(
+                      tooltip: 'Salin device ID',
+                      onPressed: _localDeviceId == null ? null : () => Clipboard.setData(ClipboardData(text: _localDeviceId!)),
+                      icon: const Icon(Icons.copy),
+                    ),
+                  ],
+                ),
+                TextField(
+                  controller: _peerDeviceId,
+                  decoration: const InputDecoration(labelText: 'Device ID perangkat lain'),
+                  autocorrect: false,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _peerName,
+                  decoration: const InputDecoration(labelText: 'Nama perangkat (opsional)'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _syncing ? null : _addTrustedDevice,
+                  icon: const Icon(Icons.devices),
+                  label: const Text('Tambahkan perangkat tepercaya'),
+                ),
+                ..._devices.where((device) => device['device_id'] != _localDeviceId).map((device) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(device['device_name'] as String),
+                  subtitle: Text('${device['device_id']} · ${device['status']}'),
+                  trailing: (device['status'] == 'active')
+                      ? IconButton(
+                          tooltip: 'Cabut akses',
+                          icon: const Icon(Icons.block),
+                          onPressed: () => _revokeDevice(device['device_id'] as String),
+                        )
+                      : const Chip(label: Text('REVOKED')),
+                )),
               ],
             ),
           ),
