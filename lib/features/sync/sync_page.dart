@@ -15,6 +15,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   Map<String, int> _summary = {};
   List<Map<String, Object?>> _events = [];
   bool _loading = true;
+  Map<String, int> _inboxSummary = {};
+  List<Map<String, Object?>> _incomingEvents = [];
 
   @override
   void initState() {
@@ -26,7 +28,15 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     final db = ref.read(localDatabaseProvider);
     final summary = await db.getSyncSummary(widget.businessId);
     final events = await db.listSyncEvents(widget.businessId);
-    if (mounted) setState(() { _summary = summary; _events = events; _loading = false; });
+    final inboxSummary = await db.getSyncInboxSummary(widget.businessId);
+    final incomingEvents = await db.listIncomingSyncEvents(businessId: widget.businessId);
+    if (mounted) setState(() {
+      _summary = summary;
+      _events = events;
+      _inboxSummary = inboxSummary;
+      _incomingEvents = incomingEvents;
+      _loading = false;
+    });
   }
 
   @override
@@ -45,6 +55,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           _SyncMetric(label: 'Sending', value: _summary['sending'] ?? 0),
           _SyncMetric(label: 'Acknowledged', value: _summary['acknowledged'] ?? 0),
           _SyncMetric(label: 'Quarantined', value: _summary['quarantined'] ?? 0),
+          _SyncMetric(label: 'Inbox pending', value: _inboxSummary['received'] ?? 0),
+          _SyncMetric(label: 'Applied', value: _inboxSummary['applied'] ?? 0),
         ]),
         const SizedBox(height: 14),
         Card(child: Padding(
@@ -52,11 +64,26 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Icon(Icons.info_outline),
             const SizedBox(width: 12),
-            const Expanded(child: Text('Adapter HTTPS bertanda tangan sudah tersedia untuk relay milik pelanggan. Relay, pairing perangkat, dan penerapan event masuk belum dikonfigurasi pada build ini. Event lokal tetap tersimpan di outbox saat perangkat offline.')),
+            const Expanded(child: Text('Adapter HTTPS bertanda tangan dan penyimpanan inbox event masuk sudah tersedia. Relay, pairing perangkat, serta penerapan event ke data operasional masih dalam pengerjaan. Event yang diterima disimpan sebelum cursor bergerak, tetapi belum mengubah transaksi lokal.')),
           ]),
         )),
         const SizedBox(height: 12),
-        Text('Event terbaru', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        Text('Event masuk menunggu penerapan', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        if (!_loading && _incomingEvents.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('Tidak ada event masuk yang menunggu.'))),
+        ..._incomingEvents.map((event) => Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: const Icon(Icons.download_outlined),
+            title: Text(event['event_type'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text('${event['aggregate_type']} · perangkat ${event['origin_device_id']}'),
+            trailing: const Chip(label: Text('RECEIVED')),
+          ),
+        )),
+        const SizedBox(height: 12),
+        Text('Event keluar terbaru', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         if (!_loading && _events.isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('Belum ada event sinkronisasi.'))),
