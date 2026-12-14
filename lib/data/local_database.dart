@@ -709,6 +709,69 @@ class LocalDatabase {
   }
 
 
+
+  Future<List<Map<String, Object?>>> listCustomers(String businessId) =>
+      database.query('customers', where: 'business_id = ?', whereArgs: [businessId], orderBy: 'name COLLATE NOCASE');
+
+  Future<List<Map<String, Object?>>> listSuppliers(String businessId) =>
+      database.query('suppliers', where: 'business_id = ?', whereArgs: [businessId], orderBy: 'name COLLATE NOCASE');
+
+  Future<void> createCustomer({
+    required String id, required String businessId, required String name,
+    String? phone, String? email, String? notes,
+  }) async {
+    if (name.trim().isEmpty) throw ArgumentError('Nama pelanggan wajib diisi.');
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      await txn.insert('customers', {
+        'id': id, 'business_id': businessId, 'name': name.trim(),
+        'phone': phone?.trim(), 'email': email?.trim(), 'notes': notes?.trim(),
+        'created_at_utc': now,
+      });
+      final payload = jsonEncode({'customerId': id, 'name': name.trim(), 'phone': phone, 'email': email});
+      await txn.insert('sync_outbox', {
+        'event_id': const Uuid().v4(), 'business_id': businessId,
+        'aggregate_type': 'customer', 'aggregate_id': id, 'event_type': 'CustomerCreated',
+        'schema_version': 1, 'payload_json': payload,
+        'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending', 'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '$id-audit', 'business_id': businessId, 'action': 'customer.created',
+        'entity_type': 'customer', 'entity_id': id, 'metadata_json': payload,
+        'occurred_at_utc': now,
+      });
+    });
+  }
+
+  Future<void> createSupplier({
+    required String id, required String businessId, required String name,
+    String? phone, String? email, String? address,
+  }) async {
+    if (name.trim().isEmpty) throw ArgumentError('Nama pemasok wajib diisi.');
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      await txn.insert('suppliers', {
+        'id': id, 'business_id': businessId, 'name': name.trim(),
+        'phone': phone?.trim(), 'email': email?.trim(), 'address': address?.trim(),
+        'created_at_utc': now,
+      });
+      final payload = jsonEncode({'supplierId': id, 'name': name.trim(), 'phone': phone, 'email': email});
+      await txn.insert('sync_outbox', {
+        'event_id': const Uuid().v4(), 'business_id': businessId,
+        'aggregate_type': 'supplier', 'aggregate_id': id, 'event_type': 'SupplierCreated',
+        'schema_version': 1, 'payload_json': payload,
+        'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending', 'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '$id-audit', 'business_id': businessId, 'action': 'supplier.created',
+        'entity_type': 'supplier', 'entity_id': id, 'metadata_json': payload,
+        'occurred_at_utc': now,
+      });
+    });
+  }
+
   Future<List<Map<String, Object?>>> listExpenses(String businessId) =>
       database.query('expenses', where: 'business_id = ?', whereArgs: [businessId],
           orderBy: 'occurred_at_utc DESC', limit: 100);
