@@ -1,35 +1,26 @@
-# Security and Synchronization Principles
+# Security, Privacy and Synchronization
 
-## Data ownership
-Each device stores a local working copy. Remote synchronization is configured by the business using infrastructure it controls. Credentials and endpoint configuration must be stored using platform-secure storage, not committed to source control.
+## Security baseline
+- SQLCipher-encrypted local SQLite database.
+- Database key stored using platform secure storage.
+- Backup encrypted separately with a user-controlled passphrase.
+- Authenticated device pairing and scoped permissions.
+- TLS and authenticated encryption for remote transport.
+- LAN peers are not trusted merely because they share Wi-Fi.
+- Secrets and transaction payloads are excluded from default logs and diagnostics.
+- Sensitive actions create audit records.
+- Customer controls remote destination and backup retention.
 
-## Minimum security requirements
-- Authentication and authorization are enforced at application and sync boundaries.
-- Roles follow least privilege.
-- Sensitive actions (refunds, voids, price overrides, stock adjustments, permission changes) create audit records.
-- Secrets never appear in logs, crash reports, analytics, or exported diagnostics.
-- Backups are encrypted where the platform and key-management model allow it.
-- Device pairing uses short-lived, revocable credentials.
-- Remote transport uses TLS; LAN mode must not assume that a local network is trustworthy.
-- Data export and deletion workflows must be explicit and auditable.
+## Sync protocol
+Each local mutation writes business data and an outbox event in the same transaction. Events have stable IDs, aggregate identity/version, event type, schema version, origin device, sequence, UTC timestamp, dependencies, payload hash, signature, and minimum necessary payload.
 
-## Sync correctness
-- Every mutation has a stable operation ID.
-- Applying an operation more than once has the same result as applying it once.
-- Local business transactions and their journal records commit atomically.
-- Sync cursors are scoped by device and remote workspace.
-- Tombstones are retained long enough to propagate deletions.
-- Conflict policies are defined per entity; never use blind last-write-wins for money, stock movements, or completed sales.
-- Completed sales are immutable business events. Corrections are represented by refunds, reversals, or adjustment events.
+Delivery states: pending, leased/sending, acknowledged, retry_wait, quarantined. Repeated delivery must not repeat business effects. Invalid or incompatible events remain visible in quarantine.
 
-## Conflict policy direction
-- Sales and payments: append-only events; corrections are compensating events.
-- Inventory: append-only movements with derived balances.
-- Product metadata: field-aware merge or explicit user resolution.
-- Customer profile: field-aware merge, with a review path for conflicting sensitive fields.
-- Configuration: versioned changes with explicit conflict handling.
+## Conflict handling
+Append-only event merge is preferred. Financial and inventory facts are never overwritten. Concurrent stock adjustments, transfers, price/tax changes, resource allocation, and drawer close require domain-specific handling or user review. Wall-clock time alone is not an ordering mechanism.
 
-## Threat model to validate
-Lost or stolen devices; shared or compromised LAN; replayed sync requests; duplicate payment callbacks; clock drift; malicious or misconfigured customer-provided backend; backup leakage; credential exposure.
+## Backup and restore
+Backups must include schema/module metadata, be encrypted, integrity-checked, and restore-tested. Restore must not overwrite an existing workspace without explicit confirmation and a recovery checkpoint. Losing the backup passphrase may make the backup unrecoverable.
 
-This document defines requirements, not a security certification. Security review and penetration testing are required before production use.
+## Current implementation boundary
+The app currently contains the encrypted local database setup, local sale outbox writes, and a passphrase-encrypted backup/restore implementation. The LAN and remote synchronization transports are not implemented yet. Security design documents are requirements, not a certification.
