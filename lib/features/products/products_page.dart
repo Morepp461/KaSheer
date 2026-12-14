@@ -58,9 +58,6 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
         quantityDelta: adjustment.quantityDelta,
         reason: adjustment.reason,
         eventId: const Uuid().v4(),
-        barcode: form.barcode,
-        unit: form.unit,
-        trackInventory: form.trackInventory,
       );
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Stok berhasil disesuaikan.')));
@@ -86,6 +83,9 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
         openingStock: form.openingStock,
         currencyCode: widget.currency,
         eventId: const Uuid().v4(),
+        barcode: form.barcode,
+        unit: form.unit,
+        trackInventory: form.trackInventory,
       );
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Produk berhasil ditambahkan.')));
