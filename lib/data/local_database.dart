@@ -1165,16 +1165,34 @@ class LocalDatabase {
         }
       }
     }
-    await database.update('workspace_modules', {
-      'enabled': enabled ? 1 : 0,
-      'enabled_at_utc': enabled ? DateTime.now().toUtc().toIso8601String() : null,
-    }, where: 'business_id = ? AND module_id = ?', whereArgs: [businessId, moduleId]);
-    await database.insert('audit_logs', {
-      'id': const Uuid().v4(), 'business_id': businessId,
-      'action': enabled ? 'module.enabled' : 'module.disabled',
-      'entity_type': 'module', 'entity_id': moduleId,
-      'metadata_json': jsonEncode({'enabled': enabled}),
-      'occurred_at_utc': DateTime.now().toUtc().toIso8601String(),
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      await txn.update('workspace_modules', {
+        'enabled': enabled ? 1 : 0,
+        'enabled_at_utc': enabled ? now : null,
+      }, where: 'business_id = ? AND module_id = ?', whereArgs: [businessId, moduleId]);
+      final payload = jsonEncode({'moduleId': moduleId, 'enabled': enabled});
+      await txn.insert('sync_outbox', {
+        'event_id': const Uuid().v4(),
+        'business_id': businessId,
+        'aggregate_type': 'module',
+        'aggregate_id': moduleId,
+        'event_type': 'ModuleConfigurationChanged',
+        'schema_version': 1,
+        'payload_json': payload,
+        'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending',
+        'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': const Uuid().v4(),
+        'business_id': businessId,
+        'action': enabled ? 'module.enabled' : 'module.disabled',
+        'entity_type': 'module',
+        'entity_id': moduleId,
+        'metadata_json': payload,
+        'occurred_at_utc': now,
+      });
     });
   }
 
