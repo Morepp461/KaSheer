@@ -302,6 +302,133 @@ class LocalDatabase {
 
 
 
+  Future<String?> getSyncCursor(String businessId, String transportId) async {
+    final rows = await database.query(
+      'sync_cursors',
+      columns: ['cursor'],
+      where: 'business_id = ? AND transport_id = ?',
+      whereArgs: [businessId, transportId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['cursor'] as String?;
+  }
+
+  Future<void> saveSyncCursor({
+    required String businessId,
+    required String transportId,
+    required String? cursor,
+  }) async {
+    await database.insert(
+      'sync_cursors',
+      {
+        'business_id': businessId,
+        'transport_id': transportId,
+        'cursor': cursor,
+        'updated_at_utc': DateTime.now().toUtc().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Persist a pulled batch before advancing its cursor. Replayed event IDs are
+  /// idempotent; conflicting origin sequence reuse is rejected by the unique
+  /// index and must be investigated rather than silently overwritten.
+  Future<int> storeIncomingSyncEvents(List<Map<String, Object?>> events) async {
+    if (events.isEmpty) return 0;
+    final now = DateTime.now().toUtc().toIso8601String();
+    return database.transaction((txn) async {
+      var inserted = 0;
+      for (final event in events) {
+        final eventId = event['eventId'];
+        final businessId = event['businessId'];
+        final aggregateType = event['aggregateType'];
+        final aggregateId = event['aggregateId'];
+        final eventType = event['eventType'];
+        final schemaVersion = event['schemaVersion'];
+        final originDeviceId = event['originDeviceId'];
+        final originSequence = event['originSequence'];
+        final payloadJson = event['payloadJson'];
+        final payloadHash = event['payloadHash'];
+        if (eventId is! String || eventId.isEmpty ||
+            businessId is! String || businessId.isEmpty ||
+            aggregateType is! String || aggregateType.isEmpty ||
+            aggregateId is! String || aggregateId.isEmpty ||
+            eventType is! String || eventType.isEmpty ||
+            schemaVersion is! int || schemaVersion != 1 ||
+            originDeviceId is! String || originDeviceId.isEmpty ||
+            originSequence is! int || originSequence <= 0 ||
+            payloadJson is! String || payloadHash is! String) {
+          throw const FormatException('Incoming sync event has an invalid envelope.');
+        }
+        if (sha256.convert(utf8.encode(payloadJson)).toString() != payloadHash) {
+          throw const FormatException('Incoming sync event payload hash is invalid.');
+        }
+        final business = await txn.query(
+          'businesses', columns: ['id'], where: 'id = ?', whereArgs: [businessId], limit: 1,
+        );
+        if (business.isEmpty) {
+          throw StateError('Incoming event belongs to an unknown business workspace.');
+        }
+        final pairedDevice = await txn.query(
+          'devices',
+          columns: ['device_id'],
+          where: 'business_id = ? AND device_id = ? AND status = ?',
+          whereArgs: [businessId, originDeviceId, 'active'],
+          limit: 1,
+        );
+        if (pairedDevice.isEmpty) {
+          throw StateError('Incoming event came from an unpaired or revoked device.');
+        }
+        final existing = await txn.query(
+          'sync_inbox', columns: ['event_id'],
+          where: 'event_id = ?', whereArgs: [eventId], limit: 1,
+        );
+        if (existing.isNotEmpty) continue;
+        await txn.insert('sync_inbox', {
+          'event_id': eventId,
+          'business_id': businessId,
+          'aggregate_type': aggregateType,
+          'aggregate_id': aggregateId,
+          'event_type': eventType,
+          'schema_version': schemaVersion,
+          'origin_device_id': originDeviceId,
+          'origin_sequence': originSequence,
+          'payload_json': payloadJson,
+          'payload_hash': payloadHash,
+          'received_at_utc': now,
+          'status': 'received',
+        });
+        inserted++;
+      }
+      return inserted;
+    });
+  }
+
+  Future<List<Map<String, Object?>>> listIncomingSyncEvents({
+    String? businessId,
+    int limit = 100,
+  }) async {
+    return database.query(
+      'sync_inbox',
+      where: businessId == null ? 'status = ?' : 'business_id = ? AND status = ?',
+      whereArgs: businessId == null ? ['received'] : [businessId, 'received'],
+      orderBy: 'received_at_utc ASC',
+      limit: limit,
+    );
+  }
+
+  Future<Map<String, int>> getSyncInboxSummary(String businessId) async {
+    final rows = await database.rawQuery(
+      'SELECT status, COUNT(*) AS total FROM sync_inbox WHERE business_id = ? GROUP BY status',
+      [businessId],
+    );
+    final summary = <String, int>{'received': 0, 'applied': 0, 'conflict': 0, 'quarantined': 0};
+    for (final row in rows) {
+      summary[row['status'] as String] = row['total'] as int;
+    }
+    return summary;
+  }
+
   Future<List<Map<String, Object?>>> pendingOutboxEvents({int limit = 50}) async {
     final now = DateTime.now().toUtc().toIso8601String();
     return database.query(
