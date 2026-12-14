@@ -66,6 +66,9 @@ class LocalDatabase {
         },
       ),
     );
+    await database.rawUpdate(
+      "UPDATE sync_outbox SET status = 'pending', last_error = 'Recovered after interrupted sync' WHERE status = 'sending'",
+    );
   }
 
   Future<String> _loadOrCreateKey() async {
