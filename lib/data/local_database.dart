@@ -766,6 +766,56 @@ class LocalDatabase {
       throw const FormatException('Workspace dalam file ekspor tidak valid.');
     }
 
+    List<Map> validatedRows(String table) {
+      final rows = rawTables[table] ?? const [];
+      if (rows is! List || rows.any((row) => row is! Map)) {
+        throw FormatException('Data tabel $table tidak valid.');
+      }
+      return rows.cast<Map>();
+    }
+
+    const businessScopedTables = [
+      'outlets',
+      'products',
+      'sales',
+      'inventory_movements',
+      'shifts',
+      'expenses',
+      'customers',
+      'suppliers',
+      'workspace_modules',
+      'audit_logs',
+    ];
+    for (final table in businessScopedTables) {
+      for (final row in validatedRows(table)) {
+        if (row['business_id'] != businessId) {
+          throw FormatException('Baris tabel $table berada di luar workspace ekspor.');
+        }
+      }
+    }
+    final saleIds = validatedRows('sales').map((row) => row['id']).toSet();
+    final refundIds = validatedRows('refunds').map((row) => row['id']).toSet();
+    final shiftIds = validatedRows('shifts').map((row) => row['id']).toSet();
+    for (final table in ['sale_lines', 'payments', 'refunds']) {
+      for (final row in validatedRows(table)) {
+        if (!saleIds.contains(row['sale_id'])) {
+          throw FormatException('Referensi penjualan pada tabel $table tidak valid.');
+        }
+      }
+    }
+    for (final table in ['refund_lines', 'refund_payments']) {
+      for (final row in validatedRows(table)) {
+        if (!refundIds.contains(row['refund_id'])) {
+          throw FormatException('Referensi refund pada tabel $table tidak valid.');
+        }
+      }
+    }
+    for (final row in validatedRows('cash_movements')) {
+      if (!shiftIds.contains(row['shift_id'])) {
+        throw const FormatException('Referensi shift pada pergerakan kas tidak valid.');
+      }
+    }
+
     return database.transaction((txn) async {
       final existing = await txn.query(
         'businesses',
@@ -806,6 +856,24 @@ class LocalDatabase {
       }
 
       final now = DateTime.now().toUtc().toIso8601String();
+      final localDeviceId = _deviceId;
+      if (localDeviceId != null) {
+        await txn.insert('devices', {
+          'id': '$businessId-$localDeviceId',
+          'business_id': businessId,
+          'device_id': localDeviceId,
+          'device_name': 'KaSheer ${Platform.operatingSystem}',
+          'platform': Platform.operatingSystem,
+          'status': 'active',
+          'registered_at_utc': now,
+          'last_seen_at_utc': now,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await txn.insert(
+          'device_sequences',
+          {'device_id': localDeviceId, 'next_sequence': 1},
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
       await txn.insert('audit_logs', {
         'id': const Uuid().v4(),
         'business_id': businessId,
