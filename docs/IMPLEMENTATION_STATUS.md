@@ -21,6 +21,7 @@ This status reports implementation evidence, not product promises. The approved 
 - Local sales history and dashboard summary.
 - Receipt detail preview and text sharing/export; physical printer/PDF output remains pending.
 - Sales/payment summary, stock-on-hand, and recent stock movement reports with explicit local-data disclosure.
+- CSV export for the current device's business report summary, payment-method totals, stock-on-hand, and recent stock movements. Export uses UTF-8 BOM, escaped CSV fields, and preserves scaled stock quantities.
 - Business JSON v1 export/import. Imports are validated and transactional, create a separate workspace, reject duplicate workspace IDs, and do not overwrite existing workspaces. Sync/device operational metadata is not included. JSON exports are plaintext and may contain customer/personal data; use encrypted backup for protected archives.
 - Sales/payment summary report, stock-on-hand report, and recent stock movement report. Reports explicitly disclose that they reflect this device's local data and do not merge remote replicas.
 - Per-device local identity and monotonic origin sequence foundation for outbox events.
@@ -43,13 +44,13 @@ This status reports implementation evidence, not product promises. The approved 
 - Barcode scanning, cash-drawer hardware adapters, receipt layout editor.
 - Multi-outlet sync and conflict-safe shared operations.
 - Signed offline licensing, subscription/lifetime entitlement management, payment gateway integrations.
-- CSV and other structured interchange formats; the current JSON archive format is v1 only and excludes device/sync operational state.
+- Additional structured interchange formats beyond the report CSV and business JSON v1; the business JSON archive still excludes device/sync operational state.
 - Production signing, store packaging, security review, and release acceptance.
 
 ## Validation status
 CI run #306 (run ID 49209902850) on commit 8c8bc18 completed successfully: Dart formatting, Flutter analysis, unit tests, Android APK debug build, Linux debug build, Windows debug build, iOS debug build (no code signing), and macOS debug build. This validates that snapshot only; it is not a signed release or real-device smoke test.
 
-The next commit changes refund methods and adds explicit plaintext JSON-export warnings. It must receive its own CI run before its status can be considered validated.
+The refund-method and data-safety changes are covered by the stacked PR #5 CI run. The report CSV export is covered by the stacked PR #6 CI run; both must pass before their changes can be considered validated.
 
 The HTTPS transport has limited unit coverage and has not passed full relay/database integration tests. HMAC authenticates transport requests/responses only; it does not replace the specification's per-event device signature or encrypted payload requirement.
 
