@@ -1,0 +1,245 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+final localDatabaseProvider = Provider<LocalDatabase>((ref) {
+  throw StateError('LocalDatabase has not been initialized.');
+});
+
+class LocalDatabase {
+  LocalDatabase({FlutterSecureStorage? secureStorage})
+      : _secureStorage = secureStorage ?? const FlutterSecureStorage();
+
+  static const _keyName = 'kasheer.local_database_key.v1';
+  final FlutterSecureStorage _secureStorage;
+  Database? _database;
+
+  Database get database {
+    final value = _database;
+    if (value == null) throw StateError('Database has not been initialized.');
+    return value;
+  }
+
+  Future<void> initialize() async {
+    if (_database != null) return;
+    sqfliteFfiInit();
+    final support = await getApplicationSupportDirectory();
+    final directory = Directory(p.join(support.path, 'kasheer'));
+    await directory.create(recursive: true);
+    final key = await _loadOrCreateKey();
+    final escapedKey = key.replaceAll("'", "''");
+    _database = await databaseFactoryFfi.openDatabase(
+      p.join(directory.path, 'kasheer.db'),
+      options: OpenDatabaseOptions(
+        version: 1,
+        onConfigure: (db) async {
+          await db.execute("PRAGMA key = '$escapedKey'");
+          await db.execute('PRAGMA foreign_keys = ON');
+          await db.execute('PRAGMA journal_mode = WAL');
+          await db.execute('PRAGMA secure_delete = ON');
+        },
+        onCreate: (db, version) async {
+          for (final statement in _schema) {
+            await db.execute(statement);
+          }
+        },
+      ),
+    );
+  }
+
+  Future<String> _loadOrCreateKey() async {
+    final existing = await _secureStorage.read(key: _keyName);
+    if (existing != null && existing.length >= 40) return existing;
+    final random = Random.secure();
+    final bytes = List<int>.generate(32, (_) => random.nextInt(256));
+    final key = base64UrlEncode(bytes);
+    await _secureStorage.write(key: _keyName, value: key);
+    return key;
+  }
+
+  static const List<String> _schema = [
+    """CREATE TABLE businesses (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, industry_code TEXT NOT NULL,
+      currency_code TEXT NOT NULL CHECK(length(currency_code) = 3),
+      timezone TEXT NOT NULL,
+      stock_policy TEXT NOT NULL CHECK(stock_policy IN ('allow_negative','block_negative')),
+      created_at_utc TEXT NOT NULL
+    )""",
+    """CREATE TABLE outlets (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      name TEXT NOT NULL, address TEXT, created_at_utc TEXT NOT NULL
+    )""",
+    """CREATE TABLE products (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      outlet_id TEXT REFERENCES outlets(id), sku TEXT NOT NULL, barcode TEXT,
+      name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'pcs',
+      price_minor INTEGER NOT NULL CHECK(price_minor >= 0),
+      cost_minor INTEGER NOT NULL DEFAULT 0 CHECK(cost_minor >= 0),
+      currency_code TEXT NOT NULL CHECK(length(currency_code) = 3),
+      track_inventory INTEGER NOT NULL DEFAULT 1 CHECK(track_inventory IN (0,1)),
+      active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+      created_at_utc TEXT NOT NULL, updated_at_utc TEXT NOT NULL,
+      UNIQUE(business_id, sku)
+    )""",
+    """CREATE TABLE sales (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      outlet_id TEXT NOT NULL REFERENCES outlets(id), receipt_number TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('completed','voided','refunded')),
+      subtotal_minor INTEGER NOT NULL, discount_minor INTEGER NOT NULL DEFAULT 0,
+      tax_minor INTEGER NOT NULL DEFAULT 0, total_minor INTEGER NOT NULL,
+      currency_code TEXT NOT NULL, created_at_utc TEXT NOT NULL,
+      UNIQUE(business_id, receipt_number)
+    )""",
+    """CREATE TABLE sale_lines (
+      id TEXT PRIMARY KEY, sale_id TEXT NOT NULL REFERENCES sales(id),
+      product_id TEXT REFERENCES products(id), description_snapshot TEXT NOT NULL,
+      quantity_scaled INTEGER NOT NULL CHECK(quantity_scaled > 0),
+      quantity_scale INTEGER NOT NULL DEFAULT 1, unit_price_minor INTEGER NOT NULL,
+      line_total_minor INTEGER NOT NULL, currency_code TEXT NOT NULL
+    )""",
+    """CREATE TABLE payments (
+      id TEXT PRIMARY KEY, sale_id TEXT NOT NULL REFERENCES sales(id),
+      method TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor >= 0),
+      currency_code TEXT NOT NULL, status TEXT NOT NULL, provider_reference TEXT,
+      created_at_utc TEXT NOT NULL
+    )""",
+    """CREATE TABLE inventory_movements (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      outlet_id TEXT NOT NULL REFERENCES outlets(id),
+      product_id TEXT NOT NULL REFERENCES products(id), movement_type TEXT NOT NULL,
+      quantity_scaled INTEGER NOT NULL, quantity_scale INTEGER NOT NULL DEFAULT 1,
+      reference_type TEXT, reference_id TEXT, occurred_at_utc TEXT NOT NULL, actor_id TEXT
+    )""",
+    """CREATE TABLE sync_outbox (
+      event_id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL, event_type TEXT NOT NULL,
+      schema_version INTEGER NOT NULL, payload_json TEXT NOT NULL, payload_hash TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', attempt_count INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at_utc TEXT, created_at_utc TEXT NOT NULL
+    )""",
+    """CREATE TABLE sync_inbox (
+      event_id TEXT PRIMARY KEY, origin_device_id TEXT NOT NULL,
+      received_at_utc TEXT NOT NULL, applied_at_utc TEXT, status TEXT NOT NULL
+    )""",
+    """CREATE TABLE audit_logs (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      actor_id TEXT, device_id TEXT, action TEXT NOT NULL, entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL, metadata_json TEXT NOT NULL, occurred_at_utc TEXT NOT NULL
+    )""",
+    """CREATE TABLE shifts (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      outlet_id TEXT NOT NULL REFERENCES outlets(id), cashier_id TEXT,
+      opening_float_minor INTEGER NOT NULL, closing_count_minor INTEGER,
+      variance_minor INTEGER, status TEXT NOT NULL, opened_at_utc TEXT NOT NULL,
+      closed_at_utc TEXT
+    )""",
+    """CREATE TABLE customers (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      name TEXT NOT NULL, phone TEXT, email TEXT, notes TEXT, created_at_utc TEXT NOT NULL
+    )""",
+    """CREATE TABLE suppliers (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      name TEXT NOT NULL, phone TEXT, email TEXT, address TEXT, created_at_utc TEXT NOT NULL
+    )""",
+    """CREATE TABLE expenses (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      outlet_id TEXT REFERENCES outlets(id), category TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL CHECK(amount_minor >= 0), currency_code TEXT NOT NULL,
+      description TEXT NOT NULL, occurred_at_utc TEXT NOT NULL
+    )""",
+    'CREATE INDEX idx_products_business_name ON products(business_id, name)',
+    'CREATE INDEX idx_sales_business_date ON sales(business_id, created_at_utc DESC)',
+    'CREATE INDEX idx_stock_product_date ON inventory_movements(product_id, occurred_at_utc DESC)',
+    'CREATE INDEX idx_outbox_pending ON sync_outbox(status, next_attempt_at_utc, created_at_utc)'
+  ];
+
+  Future<List<Map<String, Object?>>> listBusinesses() =>
+      database.query('businesses', orderBy: 'created_at_utc DESC');
+
+  Future<void> createBusiness({
+    required String id,
+    required String outletId,
+    required String name,
+    required String industryCode,
+    required String currencyCode,
+    required String timezone,
+    required String stockPolicy,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      await txn.insert('businesses', {
+        'id': id, 'name': name.trim(), 'industry_code': industryCode,
+        'currency_code': currencyCode, 'timezone': timezone,
+        'stock_policy': stockPolicy, 'created_at_utc': now,
+      });
+      await txn.insert('outlets', {
+        'id': outletId, 'business_id': id, 'name': 'Outlet Utama',
+        'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '${id}_created', 'business_id': id, 'action': 'business.created',
+        'entity_type': 'business', 'entity_id': id,
+        'metadata_json': jsonEncode({'industry': industryCode}), 'occurred_at_utc': now,
+      });
+    });
+  }
+
+  Future<List<Map<String, Object?>>> listProducts(String businessId) =>
+      database.query('products', where: 'business_id = ? AND active = 1',
+          whereArgs: [businessId], orderBy: 'name COLLATE NOCASE');
+
+  Future<void> createProduct({
+    required String id, required String businessId, required String outletId,
+    required String sku, required String name, required int priceMinor,
+    required int openingStock, required String currencyCode, String unit = 'pcs',
+  }) async {
+    if (priceMinor < 0 || openingStock < 0 || sku.trim().isEmpty || name.trim().isEmpty) {
+      throw ArgumentError('Product details, price, and opening stock are invalid.');
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      await txn.insert('products', {
+        'id': id, 'business_id': businessId, 'outlet_id': outletId,
+        'sku': sku.trim(), 'name': name.trim(), 'unit': unit,
+        'price_minor': priceMinor, 'currency_code': currencyCode,
+        'created_at_utc': now, 'updated_at_utc': now,
+      });
+      if (openingStock > 0) {
+        await txn.insert('inventory_movements', {
+          'id': '${id}_opening', 'business_id': businessId, 'outlet_id': outletId,
+          'product_id': id, 'movement_type': 'opening_balance',
+          'quantity_scaled': openingStock, 'quantity_scale': 1,
+          'reference_type': 'product', 'reference_id': id, 'occurred_at_utc': now,
+        });
+      }
+      await txn.insert('audit_logs', {
+        'id': '${id}_created', 'business_id': businessId, 'action': 'product.created',
+        'entity_type': 'product', 'entity_id': id,
+        'metadata_json': jsonEncode({'sku': sku}), 'occurred_at_utc': now,
+      });
+    });
+  }
+
+  Future<int> stockOnHand(String productId) async {
+    final result = await database.rawQuery(
+      'SELECT COALESCE(SUM(quantity_scaled), 0) AS balance FROM inventory_movements WHERE product_id = ?',
+      [productId],
+    );
+    return (result.first['balance'] as int?) ?? 0;
+  }
+
+  Future<List<Map<String, Object?>>> listSales(String businessId) =>
+      database.query('sales', where: 'business_id = ?', whereArgs: [businessId],
+          orderBy: 'created_at_utc DESC', limit: 100);
+
+  Future<void> close() async {
+    await _database?.close();
+    _database = null;
+  }
+}
