@@ -43,8 +43,9 @@ class LocalDatabase {
     final support = await getApplicationSupportDirectory();
     final directory = Directory(p.join(support.path, 'kasheer'));
     await directory.create(recursive: true);
-    final key = await _loadOrCreateKey();
-    _databasePath = p.join(directory.path, 'kasheer.db');
+    final databasePath = p.join(directory.path, 'kasheer.db');
+    final key = await _loadOrCreateKey(databasePath);
+    _databasePath = databasePath;
     _databaseKey = key;
     final escapedKey = key.replaceAll("'", "''");
     _database = await databaseFactoryFfi.openDatabase(
@@ -149,9 +150,16 @@ class LocalDatabase {
 
   String? get localDeviceId => _deviceId;
 
-  Future<String> _loadOrCreateKey() async {
+  Future<String> _loadOrCreateKey(String databasePath) async {
     final existing = await _secureStorage.read(key: _keyName);
-    if (existing != null && existing.length >= 40) return existing;
+    if (existing != null) {
+      if (existing.length >= 40) return existing;
+      throw StateError('The stored database key is invalid. Restore a verified backup; a new key will not be generated over existing data.');
+    }
+    final databaseFile = File(databasePath);
+    if (await databaseFile.exists() && await databaseFile.length() > 0) {
+      throw StateError('The database key is missing from secure storage. Restore a verified backup; refusing to replace the key and lose access to local data.');
+    }
     final random = Random.secure();
     final bytes = List<int>.generate(32, (_) => random.nextInt(256));
     final key = base64UrlEncode(bytes);
