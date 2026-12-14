@@ -1244,11 +1244,18 @@ class LocalDatabase {
   Future<({Uint8List databaseBytes, String databaseKey})> exportForBackup() async {
     final path = _databasePath;
     final key = _databaseKey;
-    if (path == null || key == null) throw StateError('Database is not initialized.');
-    await database.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    if (path == null || key == null) {
+      throw StateError('Database is not initialized.');
+    }
+    final checkpoint = await database.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    final busy = checkpoint.isEmpty ? 0 : (checkpoint.first['busy'] as int? ?? 0);
+    if (busy != 0) {
+      throw StateError('Database masih digunakan; backup dibatalkan agar data WAL tidak tertinggal.');
+    }
     await database.close();
     _database = null;
     try {
+      await _deleteDatabaseSidecars(path);
       final bytes = await File(path).readAsBytes();
       await initialize();
       return (databaseBytes: Uint8List.fromList(bytes), databaseKey: key);
@@ -1258,9 +1265,19 @@ class LocalDatabase {
     }
   }
 
+  Future<void> _deleteDatabaseSidecars(String path) async {
+    for (final suffix in ['-wal', '-shm']) {
+      final sidecar = File('$path$suffix');
+      if (await sidecar.exists()) await sidecar.delete();
+    }
+  }
+
   Future<void> replaceFromBackup(Uint8List bytes, String newDatabaseKey) async {
     final path = _databasePath;
     if (path == null) throw StateError('Database is not initialized.');
+    if (newDatabaseKey.length < 40) {
+      throw const FormatException('Kunci database backup tidak valid.');
+    }
     final tempPath = '$path.restore.tmp';
     final rollbackPath = '$path.pre-restore';
     final tempFile = File(tempPath);
@@ -1278,40 +1295,77 @@ class LocalDatabase {
           },
         ),
       );
+      final integrity = await validationDb.rawQuery('PRAGMA integrity_check');
+      if (integrity.isEmpty || integrity.first.values.first != 'ok') {
+        throw const FormatException('Integritas database backup tidak valid.');
+      }
+      final foreignKeyErrors =
+          await validationDb.rawQuery('PRAGMA foreign_key_check');
+      if (foreignKeyErrors.isNotEmpty) {
+        throw const FormatException('Relasi database backup tidak konsisten.');
+      }
+      final schema = await validationDb.rawQuery(
+        'SELECT MAX(version) AS version FROM schema_migrations',
+      );
+      final schemaVersion = schema.isEmpty ? null : schema.first['version'];
+      if (schemaVersion != 1) {
+        throw const FormatException('Versi skema backup tidak didukung.');
+      }
       await validationDb.rawQuery('SELECT COUNT(*) FROM businesses');
     } finally {
       await validationDb?.close();
+      await _deleteDatabaseSidecars(tempPath);
     }
 
     final oldKey = await _secureStorage.read(key: _keyName);
-    await _database?.rawQuery('PRAGMA wal_checkpoint(FULL)');
-    await _database?.close();
+    final checkpoint = await database.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    final busy = checkpoint.isEmpty ? 0 : (checkpoint.first['busy'] as int? ?? 0);
+    if (busy != 0) {
+      throw StateError('Database masih digunakan; pemulihan dibatalkan.');
+    }
+    await database.close();
     _database = null;
     final target = File(path);
     if (await target.exists()) await target.copy(rollbackPath);
+    await _deleteDatabaseSidecars(path);
     try {
       await tempFile.copy(path);
       await _secureStorage.write(key: _keyName, value: newDatabaseKey);
       _databaseKey = newDatabaseKey;
       await initialize();
-      await database.rawQuery('SELECT COUNT(*) FROM businesses');
+      final integrity = await database.rawQuery('PRAGMA integrity_check');
+      if (integrity.isEmpty || integrity.first.values.first != 'ok') {
+        throw const FormatException('Database hasil pemulihan gagal pemeriksaan integritas.');
+      }
+      final foreignKeyErrors = await database.rawQuery('PRAGMA foreign_key_check');
+      if (foreignKeyErrors.isNotEmpty) {
+        throw const FormatException('Database hasil pemulihan memiliki relasi tidak valid.');
+      }
       final rollback = File(rollbackPath);
       if (await rollback.exists()) await rollback.delete();
     } catch (_) {
       await _database?.close();
       _database = null;
+      await _deleteDatabaseSidecars(path);
       final rollback = File(rollbackPath);
-      if (await rollback.exists()) await rollback.copy(path);
-      if (oldKey != null) await _secureStorage.write(key: _keyName, value: oldKey);
+      if (await rollback.exists()) {
+        await rollback.copy(path);
+      } else if (await target.exists()) {
+        await target.delete();
+      }
+      if (oldKey != null) {
+        await _secureStorage.write(key: _keyName, value: oldKey);
+      } else {
+        await _secureStorage.delete(key: _keyName);
+      }
       _databaseKey = oldKey;
       await initialize();
       rethrow;
     } finally {
       if (await tempFile.exists()) await tempFile.delete();
+      await _deleteDatabaseSidecars(tempPath);
     }
   }
-
-
 
   Future<void> adjustStock({
     required String movementId,
