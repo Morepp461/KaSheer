@@ -1244,7 +1244,7 @@ class LocalDatabase {
       final payload = jsonEncode({
         'saleId': saleId, 'receiptNumber': receiptNumber, 'businessId': businessId,
         'outletId': outletId, 'currency': currencyCode, 'subtotalMinor': subtotal,
-        'paymentMethod': paymentMethod, 'paymentMethod': paymentMethod, 'cashReceivedMinor': cashReceivedMinor, 'changeMinor': change,
+        'paymentMethod': paymentMethod, 'cashReceivedMinor': cashReceivedMinor, 'changeMinor': change,
         'lines': prepared,
       });
       await txn.insert('sync_outbox', {
@@ -1258,6 +1258,7 @@ class LocalDatabase {
         'entity_type': 'sale', 'entity_id': saleId,
         'metadata_json': jsonEncode({
           'receiptNumber': receiptNumber, 'totalMinor': subtotal,
+          'paymentMethod': paymentMethod,
           'cashReceivedMinor': cashReceivedMinor, 'changeMinor': change,
         }),
         'occurred_at_utc': now,
