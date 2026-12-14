@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -21,6 +22,8 @@ class LocalDatabase {
   static const _keyName = 'kasheer.local_database_key.v1';
   final FlutterSecureStorage _secureStorage;
   Database? _database;
+  String? _databasePath;
+  String? _databaseKey;
 
   Database get database {
     final value = _database;
@@ -35,9 +38,11 @@ class LocalDatabase {
     final directory = Directory(p.join(support.path, 'kasheer'));
     await directory.create(recursive: true);
     final key = await _loadOrCreateKey();
+    _databasePath = p.join(directory.path, 'kasheer.db');
+    _databaseKey = key;
     final escapedKey = key.replaceAll("'", "''");
     _database = await databaseFactoryFfi.openDatabase(
-      p.join(directory.path, 'kasheer.db'),
+      _databasePath!,
       options: OpenDatabaseOptions(
         version: 1,
         onConfigure: (db) async {
@@ -362,6 +367,77 @@ class LocalDatabase {
       [productId, outletId],
     );
     return (rows.first['balance'] as int?) ?? 0;
+  }
+
+
+  Future<({Uint8List databaseBytes, String databaseKey})> exportForBackup() async {
+    final path = _databasePath;
+    final key = _databaseKey;
+    if (path == null || key == null) throw StateError('Database is not initialized.');
+    await database.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    await database.close();
+    _database = null;
+    try {
+      final bytes = await File(path).readAsBytes();
+      await initialize();
+      return (databaseBytes: Uint8List.fromList(bytes), databaseKey: key);
+    } catch (_) {
+      await initialize();
+      rethrow;
+    }
+  }
+
+  Future<void> replaceFromBackup(Uint8List bytes, String newDatabaseKey) async {
+    final path = _databasePath;
+    if (path == null) throw StateError('Database is not initialized.');
+    final tempPath = '$path.restore.tmp';
+    final rollbackPath = '$path.pre-restore';
+    final tempFile = File(tempPath);
+    await tempFile.writeAsBytes(bytes, flush: true);
+    final escapedKey = newDatabaseKey.replaceAll("'", "''");
+    Database? validationDb;
+    try {
+      validationDb = await databaseFactoryFfi.openDatabase(
+        tempPath,
+        options: OpenDatabaseOptions(
+          version: 1,
+          onConfigure: (db) async {
+            await db.execute("PRAGMA key = '$escapedKey'");
+            await db.execute('PRAGMA foreign_keys = ON');
+          },
+        ),
+      );
+      await validationDb.rawQuery('SELECT COUNT(*) FROM businesses');
+    } finally {
+      await validationDb?.close();
+    }
+
+    final oldKey = await _secureStorage.read(key: _keyName);
+    await _database?.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    await _database?.close();
+    _database = null;
+    final target = File(path);
+    if (await target.exists()) await target.copy(rollbackPath);
+    try {
+      await tempFile.copy(path);
+      await _secureStorage.write(key: _keyName, value: newDatabaseKey);
+      _databaseKey = newDatabaseKey;
+      await initialize();
+      await database.rawQuery('SELECT COUNT(*) FROM businesses');
+      final rollback = File(rollbackPath);
+      if (await rollback.exists()) await rollback.delete();
+    } catch (_) {
+      await _database?.close();
+      _database = null;
+      final rollback = File(rollbackPath);
+      if (await rollback.exists()) await rollback.copy(path);
+      if (oldKey != null) await _secureStorage.write(key: _keyName, value: oldKey);
+      _databaseKey = oldKey;
+      await initialize();
+      rethrow;
+    } finally {
+      if (await tempFile.exists()) await tempFile.delete();
+    }
   }
 
   Future<void> close() async {
