@@ -94,6 +94,21 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     }
   }
 
+  Future<void> _retryConflict(String conflictId) async {
+    try {
+      final db = ref.read(localDatabaseProvider);
+      await db.retrySyncConflict(conflictId);
+      final result = await db.applyPendingSyncEvents(businessId: widget.businessId);
+      if (mounted) {
+        setState(() => _statusMessage =
+            'Percobaan ulang selesai: ${result['applied']} diterapkan, ${result['conflict']} tetap konflik.');
+      }
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _statusMessage = 'Percobaan ulang gagal: $error');
+    }
+  }
+
   Future<void> _runSync() async {
     setState(() => _syncing = true);
     AuthenticatedHttpSyncTransport? transport;
@@ -115,7 +130,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       if (mounted) {
         setState(() {
           _statusMessage = 'Terkirim ${result.sent}, diakui ${result.acknowledged}, '
-              'diterima ${result.received}, menunggu penerapan ${result.pendingIncoming}, '
+              'diterima ${result.received}, diterapkan ${result.appliedIncoming}, konflik ${result.conflicts}, menunggu ${result.pendingIncoming}, '
               'dicoba ulang ${result.retrying}, dikarantina ${result.quarantined}.'
               '${result.error == null ? '' : ' Error: ${result.error}'}';
         });
@@ -223,7 +238,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             leading: const Icon(Icons.warning_amber_outlined),
             title: Text(conflict['reason'] as String, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: Text('${conflict['aggregate_type']} · ${conflict['aggregate_id']}'),
-            trailing: const Chip(label: Text('OPEN')),
+            trailing: IconButton(
+              tooltip: 'Coba terapkan ulang',
+              icon: const Icon(Icons.refresh),
+              onPressed: _syncing ? null : () => _retryConflict(conflict['id'] as String),
+            ),
             onTap: () => showDialog<void>(
               context: context,
               builder: (dialogContext) => AlertDialog(
