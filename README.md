@@ -8,7 +8,7 @@ The product baseline is defined by the approved KaSheer Documentation v1.0. Lock
 Android, iOS/iPadOS, Windows, macOS, and Linux. Each platform is enabled only after its build and acceptance checks pass.
 
 ## Current implementation
-The application is being rebuilt on Flutter to match the approved specification. The first implementation milestone is a single-device offline POS: business setup, product catalog, cash checkout, inventory ledger, receipts, and local audit/outbox records.
+The application is being rebuilt on Flutter to match the approved specification. The current foundation includes single-device offline POS workflows, encrypted local storage, encrypted backup/restore, and an authenticated HTTPS sync client with durable incoming-event handling for supported event types. A customer-operated relay and authenticated device pairing are still required for real multi-device sync.
 
 ## Development
 - Flutter stable SDK: 3.50.3 baseline
@@ -19,13 +19,15 @@ The application is being rebuilt on Flutter to match the approved specification.
 First-time setup (generates the native runner folders):
 
 ```sh
-flutter create --platforms=android,ios,windows,macos,linux --project-name kasheer --org com.kasheer .
+bash tool/bootstrap_platforms.sh android,ios,windows,macos,linux
 flutter pub get
 dart format .
 flutter analyze
 flutter test
 flutter run
 ```
+
+On Windows PowerShell, use `./tool/bootstrap_platforms.ps1` with the desired comma-separated platform list. The bootstrap scripts also ensure Android's production manifest declares network access for customer-configured HTTPS sync.
 
 ## Important
 This repository is under active development and is not yet a production-certified POS. Do not use it to record real business transactions until release gates, backup/restore, security, migration, and platform tests are complete.
