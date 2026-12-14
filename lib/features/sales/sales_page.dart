@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/money.dart';
 import '../../data/local_database.dart';
@@ -54,6 +55,160 @@ class _SalesPageState extends ConsumerState<SalesPage> {
     }
   }
 
+  Future<void> _viewReceipt(Map<String, Object?> sale) async {
+    try {
+      final receipt = await ref.read(localDatabaseProvider).getSaleReceipt(
+            sale['id'] as String,
+            widget.businessId,
+          );
+      if (!mounted) return;
+      if (receipt == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Struk tidak ditemukan pada bisnis ini.')),
+        );
+        return;
+      }
+      final data = receipt['sale'] as Map<String, Object?>;
+      final lines = (receipt['lines'] as List).cast<Map<String, Object?>>();
+      final payments = (receipt['payments'] as List).cast<Map<String, Object?>>();
+      final refunds = (receipt['refunds'] as List).cast<Map<String, Object?>>();
+      final date = DateTime.tryParse(data['created_at_utc'] as String)?.toLocal();
+      final dateLabel = date == null
+          ? '-'
+          : '${MaterialLocalizations.of(context).formatFullDate(date)} · ${TimeOfDay.fromDateTime(date).format(context)}';
+      final receiptText = _receiptText(data, lines, payments, refunds, dateLabel);
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('Struk ${data['receipt_number']}'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(dateLabel, style: Theme.of(dialogContext).textTheme.bodySmall),
+                  const Divider(height: 24),
+                  ...lines.map((line) => Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(line['description_snapshot'] as String),
+                                  Text(
+                                    '${line['quantity_scaled']} × ${formatMoney(line['unit_price_minor'] as int, widget.currency)}',
+                                    style: Theme.of(dialogContext).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Text(formatMoney(line['line_total_minor'] as int, widget.currency)),
+                          ],
+                        ),
+                      )),
+                  const Divider(),
+                  _ReceiptTotal(label: 'Subtotal', amount: data['subtotal_minor'] as int, currency: widget.currency),
+                  _ReceiptTotal(label: 'Diskon', amount: data['discount_minor'] as int, currency: widget.currency),
+                  _ReceiptTotal(label: 'Pajak', amount: data['tax_minor'] as int, currency: widget.currency),
+                  _ReceiptTotal(label: 'Total', amount: data['total_minor'] as int, currency: widget.currency, bold: true),
+                  const SizedBox(height: 12),
+                  Text('Pembayaran', style: Theme.of(dialogContext).textTheme.titleSmall),
+                  ...payments.map((payment) => _ReceiptTotal(
+                        label: payment['method'] as String,
+                        amount: payment['amount_minor'] as int,
+                        currency: widget.currency,
+                      )),
+                  if (refunds.isNotEmpty) ...[
+                    const Divider(),
+                    Text('Refund', style: Theme.of(dialogContext).textTheme.titleSmall),
+                    ...refunds.map((refund) => _ReceiptTotal(
+                          label: refund['reason'] as String,
+                          amount: -(refund['amount_minor'] as int),
+                          currency: widget.currency,
+                        )),
+                  ],
+                  const SizedBox(height: 12),
+                  Text(
+                    'Salinan struk dari data lokal KaSheer.',
+                    style: Theme.of(dialogContext).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Tutup'),
+            ),
+            FilledButton.icon(
+              onPressed: () => SharePlus.instance.share(
+                ShareParams(
+                  title: 'Struk ${data['receipt_number']}',
+                  text: receiptText,
+                ),
+              ),
+              icon: const Icon(Icons.share_outlined),
+              label: const Text('Bagikan struk'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Struk gagal dimuat: $error')),
+        );
+      }
+    }
+  }
+
+  String _receiptText(
+    Map<String, Object?> sale,
+    List<Map<String, Object?>> lines,
+    List<Map<String, Object?>> payments,
+    List<Map<String, Object?>> refunds,
+    String dateLabel,
+  ) {
+    final buffer = StringBuffer()
+      ..writeln('KASHEER')
+      ..writeln('Struk: ${sale['receipt_number']}')
+      ..writeln(dateLabel)
+      ..writeln('--------------------------------');
+    for (final line in lines) {
+      buffer
+        ..writeln(line['description_snapshot'])
+        ..writeln(
+          '${line['quantity_scaled']} x ${formatMoney(line['unit_price_minor'] as int, widget.currency)} = ${formatMoney(line['line_total_minor'] as int, widget.currency)}',
+        );
+    }
+    buffer
+      ..writeln('--------------------------------')
+      ..writeln('Subtotal: ${formatMoney(sale['subtotal_minor'] as int, widget.currency)}')
+      ..writeln('Diskon: ${formatMoney(sale['discount_minor'] as int, widget.currency)}')
+      ..writeln('Pajak: ${formatMoney(sale['tax_minor'] as int, widget.currency)}')
+      ..writeln('TOTAL: ${formatMoney(sale['total_minor'] as int, widget.currency)}')
+      ..writeln('Pembayaran:');
+    for (final payment in payments) {
+      buffer.writeln(
+        '${payment['method']}: ${formatMoney(payment['amount_minor'] as int, widget.currency)}',
+      );
+    }
+    for (final refund in refunds) {
+      buffer.writeln(
+        'Refund (${refund['reason']}): -${formatMoney(refund['amount_minor'] as int, widget.currency)}',
+      );
+    }
+    buffer.writeln('Salinan struk dari data lokal KaSheer.');
+    return buffer.toString();
+  }
+
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
@@ -77,6 +232,7 @@ class _SalesPageState extends ConsumerState<SalesPage> {
               margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
                 leading: const CircleAvatar(child: Icon(Icons.receipt_long)),
+                onTap: () => _viewReceipt(sale),
                 title: Text(sale['receipt_number'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text('$formattedDate · $formattedTime · ${status.toUpperCase()}'),
                 trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -98,6 +254,39 @@ class _SalesPageState extends ConsumerState<SalesPage> {
       ),
     );
   }
+}
+
+class _ReceiptTotal extends StatelessWidget {
+  const _ReceiptTotal({
+    required this.label,
+    required this.amount,
+    required this.currency,
+    this.bold = false,
+  });
+
+  final String label;
+  final int amount;
+  final String currency;
+  final bool bold;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.normal),
+              ),
+            ),
+            Text(
+              formatMoney(amount, currency),
+              style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.normal),
+            ),
+          ],
+        ),
+      );
 }
 
 class _RefundRequest {
