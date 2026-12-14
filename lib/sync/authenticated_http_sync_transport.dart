@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
@@ -32,6 +33,7 @@ class AuthenticatedHttpSyncTransport implements SyncTransport {
   final String _signingSecret;
   final HttpClient _client;
   final Duration timeout;
+  final Map<String, int> _seenResponseNonces = {};
 
   @override
   String get transportId => 'https:' + _endpoint.host + ':' + _endpoint.port.toString();
@@ -87,6 +89,9 @@ class AuthenticatedHttpSyncTransport implements SyncTransport {
         ? _endpoint.path.substring(0, _endpoint.path.length - 1)
         : _endpoint.path;
     final uri = _endpoint.replace(path: basePath + path, queryParameters: query);
+    if (utf8.encode(body).length > 8 * 1024 * 1024) {
+      throw const FormatException('Sync request exceeds the 8 MiB safety limit.');
+    }
     final timestamp = DateTime.now().toUtc().millisecondsSinceEpoch.toString();
     final nonce = const Uuid().v4();
     final request = await _client.openUrl(method, uri).timeout(timeout);
@@ -101,10 +106,16 @@ class AuthenticatedHttpSyncTransport implements SyncTransport {
       request.write(body);
     }
     final response = await request.close().timeout(timeout);
-    final responseBody = await response.transform(utf8.decoder).join().timeout(timeout);
-    if (responseBody.length > 8 * 1024 * 1024) {
-      throw const FormatException('Sync relay response exceeds the 8 MiB safety limit.');
+    final bodyBytes = BytesBuilder(copy: false);
+    var totalBytes = 0;
+    await for (final chunk in response.timeout(timeout)) {
+      totalBytes += chunk.length;
+      if (totalBytes > 8 * 1024 * 1024) {
+        throw const FormatException('Sync relay response exceeds the 8 MiB safety limit.');
+      }
+      bodyBytes.add(chunk);
     }
+    final responseBody = utf8.decode(bodyBytes.takeBytes());
     final responseTimestamp = response.headers.value('X-KaSheer-Timestamp');
     final responseNonce = response.headers.value('X-KaSheer-Nonce');
     final responseSignature = response.headers.value('X-KaSheer-Signature');
@@ -113,6 +124,10 @@ class AuthenticatedHttpSyncTransport implements SyncTransport {
     }
     final parsedTimestamp = int.tryParse(responseTimestamp);
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    _seenResponseNonces.removeWhere((_, seenAt) => now - seenAt > const Duration(minutes: 5).inMilliseconds);
+    if (_seenResponseNonces.containsKey(responseNonce)) {
+      throw const HttpException('Sync relay response nonce was replayed.');
+    }
     if (parsedTimestamp == null || (now - parsedTimestamp).abs() > const Duration(minutes: 5).inMilliseconds) {
       throw const HttpException('Sync relay response timestamp is stale or invalid.');
     }
@@ -120,6 +135,8 @@ class AuthenticatedHttpSyncTransport implements SyncTransport {
     if (!_constantTimeEquals(expected, responseSignature)) {
       throw const HttpException('Sync relay response signature is invalid.');
     }
+    _seenResponseNonces[responseNonce] = parsedTimestamp!;
+    if (_seenResponseNonces.length > 4096) _seenResponseNonces.clear();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException('Sync relay returned HTTP ' + response.statusCode.toString() + '.');
     }
