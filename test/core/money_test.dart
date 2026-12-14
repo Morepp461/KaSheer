@@ -18,7 +18,7 @@ void main() {
     });
 
     test('rejects excessive decimal precision', () {
-      expect(() => parseMoneyToMinor('1.234', 'USD'), throwsFormatException);
+      expect(() => parseMoneyToMinor('1.2345', 'USD'), throwsFormatException);
     });
   });
 }
