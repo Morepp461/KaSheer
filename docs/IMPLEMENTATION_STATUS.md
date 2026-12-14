@@ -5,7 +5,7 @@ Last updated: 2026-12-14
 This status reports implementation evidence, not product promises. The approved KaSheer Documentation v1.0 archive remains the full scope authority.
 
 ## Implemented in the current foundation
-- Flutter/Dart native app shell with responsive navigation.
+- Flutter/Dart native app shell with responsive navigation and a local multi-workspace switcher.
 - First-run business setup with industry template, currency, IANA timezone, and stock policy.
 - SQLCipher-selected SQLite initialization and platform secure-storage key handling.
 - A lost or invalid database key now causes initialization to stop when database/WAL/SHM files already exist; it will not silently create a replacement key over existing data.
@@ -18,7 +18,10 @@ This status reports implementation evidence, not product promises. The approved 
 - Customer and supplier directory with local records, audit, and outbox event writes.
 - Cash checkout requiring an open shift; sale, line snapshots, payment, inventory movements, cash movement, audit, and outbox are committed atomically.
 - Basic expense entry, including cash-shift reconciliation for cash expenses.
-- Local sales history and basic dashboard summary.
+- Local sales history and dashboard summary.
+- Receipt detail preview and text sharing/export.
+- Sales/payment summary, stock-on-hand, and recent stock movement reports with explicit local-data disclosure.
+- Business JSON v1 export/import. Imports are validated and transactional, create a separate workspace, reject duplicate workspace IDs, and do not overwrite existing workspaces. Sync/device operational metadata is not included in this archive.
 - Sales/payment summary report, stock-on-hand report, and recent stock movement report. Reports explicitly disclose that they reflect this device's local data and do not merge remote replicas.
 - Per-device local identity and monotonic origin sequence foundation for outbox events.
 - Outbound sync outbox coordinator with payload-hash verification, retry backoff, acknowledgement, and quarantine states.
@@ -40,13 +43,13 @@ This status reports implementation evidence, not product promises. The approved 
 - Barcode scanning, cash-drawer hardware adapters, receipt layout editor.
 - Multi-outlet sync and conflict-safe shared operations.
 - Signed offline licensing, subscription/lifetime entitlement management, payment gateway integrations.
-- Full structured CSV import/export and complete data portability.
+- CSV and other structured interchange formats; the current JSON archive format is v1 only and excludes device/sync operational state.
 - Production signing, store packaging, security review, and release acceptance.
 
 ## Validation status
 CI run #205 on the temporary validation PR passed Dart formatting, Flutter analysis, unit tests, and the Windows debug build. At the last check, Android and iOS debug builds were still running and Linux/macOS steps had not completed. CI run #206 was cancelled when newer commits superseded it.
 
-The current branch head includes the database-key safety change and new reports work. Those latest changes have not yet received a completed CI run. A green result on an earlier snapshot is not evidence for the current branch head.
+The current branch head includes database-key safety, reports, receipt preview/export, and transactional JSON workspace import/export. The latest snapshot is awaiting a completed CI run. A green result on an earlier snapshot is not evidence for the current branch head.
 
 The HTTPS transport has limited unit coverage and has not passed full relay/database integration tests. HMAC authenticates transport requests/responses only; it does not replace the specification's per-event device signature or encrypted payload requirement.
 
