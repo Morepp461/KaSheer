@@ -99,6 +99,8 @@ class SyncRunSummary {
     this.error,
     this.received = 0,
     this.pendingIncoming = 0,
+    this.appliedIncoming = 0,
+    this.conflicts = 0,
   });
 
   final int sent;
@@ -108,6 +110,8 @@ class SyncRunSummary {
   final String? error;
   final int received;
   final int pendingIncoming;
+  final int appliedIncoming;
+  final int conflicts;
 }
 
 class SyncCoordinator {
@@ -213,6 +217,7 @@ class SyncCoordinator {
         transportId: _transport.transportId,
         cursor: pulled.nextCursor,
       );
+      final application = await _database.applyPendingSyncEvents(businessId: businessId);
       final inbox = await _database.getSyncInboxSummary(businessId);
       return SyncRunSummary(
         sent: outgoing.sent,
@@ -222,6 +227,8 @@ class SyncCoordinator {
         error: outgoing.error,
         received: received,
         pendingIncoming: inbox['received'] ?? 0,
+        appliedIncoming: application['applied'] ?? 0,
+        conflicts: inbox['conflict'] ?? 0,
       );
     } catch (error) {
       final inbox = await _database.getSyncInboxSummary(businessId);
