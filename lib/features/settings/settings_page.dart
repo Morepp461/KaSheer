@@ -1,0 +1,130 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/backup_service.dart';
+
+class SettingsPage extends ConsumerStatefulWidget {
+  const SettingsPage({super.key});
+  @override
+  ConsumerState<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  final _passphrase = TextEditingController();
+  bool _busy = false;
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _passphrase.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runBackup({required bool restore}) async {
+    if (_passphrase.text.trim().length < 12) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Kata sandi backup minimal 12 karakter.')),
+      );
+      return;
+    }
+    if (restore) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Pulihkan backup?'),
+          content: const Text('Pemulihan akan mengganti database lokal yang sedang digunakan. Pastikan Anda sudah memiliki backup terbaru dari data saat ini.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Lanjutkan')),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    setState(() => _busy = true);
+    try {
+      final service = ref.read(backupServiceProvider);
+      if (restore) {
+        await service.restoreBackup(_passphrase.text);
+      } else {
+        await service.createBackup(_passphrase.text);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(restore ? 'Pemulihan backup selesai.' : 'Backup terenkripsi berhasil dibuat.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Operasi backup gagal: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text('Pengaturan', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 18),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [
+                Icon(Icons.enhanced_encryption_outlined),
+                SizedBox(width: 10),
+                Text('Backup dan pemulihan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+              ]),
+              const SizedBox(height: 8),
+              const Text('Backup dienkripsi dengan AES-256-GCM. Kata sandi tidak disimpan oleh KaSheer. Simpan kata sandi di tempat aman; backup tidak dapat dipulihkan tanpa kata sandi yang benar.'),
+              const SizedBox(height: 18),
+              TextField(
+                controller: _passphrase,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: 'Kata sandi backup',
+                  helperText: 'Minimal 12 karakter. Gunakan kata sandi yang kuat.',
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(width: double.infinity, child: FilledButton.icon(
+                onPressed: _busy ? null : () => _runBackup(restore: false),
+                icon: const Icon(Icons.backup_outlined),
+                label: const Text('Buat backup terenkripsi'),
+              )),
+              const SizedBox(height: 8),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                onPressed: _busy ? null : () => _runBackup(restore: true),
+                icon: const Icon(Icons.restore),
+                label: const Text('Pulihkan dari file backup'),
+              )),
+              if (_busy) const Padding(
+                padding: EdgeInsets.only(top: 14),
+                child: LinearProgressIndicator(),
+              ),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Card(child: Padding(
+          padding: EdgeInsets.all(18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Privasi dan data', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            SizedBox(height: 8),
+            Text('Database operasional disimpan di perangkat. KaSheer tidak mengirim data transaksi ke server pengembang. Fitur sinkronisasi belum diaktifkan pada build ini.'),
+          ]),
+        )),
+      ],
+    );
+  }
+}
