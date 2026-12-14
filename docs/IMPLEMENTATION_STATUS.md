@@ -14,6 +14,12 @@ This status file reports implementation evidence, not product promises. The appr
 - Product creation with opening stock.
 - Manual inventory adjustment with reason, audit record, and outbox event.
 - Cash shift open/close, opening float, cash in/out, expected cash, and variance calculation.
+- Full-sale refund workflow with audit, cash refund reconciliation, and optional returned-stock movement.
+- Customer and supplier directory with local records, audit, and outbox events.
+- Industry module manager with dependency checks and data-preserving disablement.
+- Per-device identity registration and monotonic origin sequence assignment for outbox events.
+- Transport-neutral sync coordinator, payload-hash verification, retry backoff, acknowledgement, and quarantine states.
+- Local sync diagnostics screen for outbox visibility.
 - Cash checkout that requires an open shift and atomically stores sale, line snapshots, payment allocation, inventory movements, cash movement, audit event, and outbox event.
 - Basic expense entry, including cash-shift reconciliation for cash expenses.
 - Local sales history.
@@ -24,7 +30,7 @@ This status file reports implementation evidence, not product promises. The appr
 - Refunds, returns, exchanges, purchase orders, goods receiving, suppliers, customer management.
 - Tax rules, discounts/promotions, loyalty, accounting journal, advanced reports.
 - Barcode scanning, printer/cash-drawer hardware adapters, receipt layout editor.
-- LAN discovery, authenticated pairing, event exchange, inbox application, retries, cursors, conflict center.
+- LAN discovery, authenticated pairing, real event exchange, inbox application, peer cursors, conflict center, and an operational transport adapter. The outbox coordinator is transport-neutral but no concrete transport is connected.
 - Customer-owned remote storage/relay adapters and multi-outlet sync.
 - Signed offline licensing, subscription/lifetime entitlement management, payment gateway integrations.
 - Full CSV import/export and complete data portability.
