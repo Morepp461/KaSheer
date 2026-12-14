@@ -206,6 +206,35 @@ class LocalDatabase {
     'CREATE INDEX idx_outbox_pending ON sync_outbox(status, next_attempt_at_utc, created_at_utc)'
   ];
 
+
+  Future<Map<String, int>> getDashboardSummary(String businessId) async {
+    Future<int> count(String table, String where, List<Object?> args) async {
+      final rows = await database.rawQuery('SELECT COUNT(*) AS value FROM $table WHERE $where', args);
+      return (rows.first['value'] as int?) ?? 0;
+    }
+    Future<int> sum(String sql, List<Object?> args) async {
+      final rows = await database.rawQuery(sql, args);
+      return (rows.first['value'] as int?) ?? 0;
+    }
+    final grossSales = await sum(
+      'SELECT COALESCE(SUM(total_minor), 0) AS value FROM sales WHERE business_id = ?',
+      [businessId],
+    );
+    final refunds = await sum(
+      'SELECT COALESCE(SUM(r.amount_minor), 0) AS value FROM refunds r JOIN sales s ON s.id = r.sale_id WHERE s.business_id = ?',
+      [businessId],
+    );
+    return {
+      'grossSales': grossSales,
+      'refunds': refunds,
+      'netSales': grossSales - refunds,
+      'expenses': await sum('SELECT COALESCE(SUM(amount_minor), 0) AS value FROM expenses WHERE business_id = ?', [businessId]),
+      'products': await count('products', 'business_id = ? AND active = 1', [businessId]),
+      'salesCount': await count('sales', 'business_id = ?', [businessId]),
+      'pendingEvents': await count('sync_outbox', "business_id = ? AND status = 'pending'", [businessId]),
+    };
+  }
+
   Future<List<Map<String, Object?>>> listBusinesses() =>
       database.query('businesses', orderBy: 'created_at_utc DESC');
 
