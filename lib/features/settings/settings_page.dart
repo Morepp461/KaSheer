@@ -10,8 +10,9 @@ import '../../data/backup_service.dart';
 import '../../data/local_database.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key, required this.businessId});
+  const SettingsPage({super.key, required this.businessId, this.onWorkspaceImported});
   final String businessId;
+  final ValueChanged<String>? onWorkspaceImported;
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
@@ -95,6 +96,60 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
+  Future<void> _importBusinessData() async {
+    const archiveType = XTypeGroup(
+      label: 'KaSheer business export',
+      extensions: ['json'],
+      uniformTypeIdentifiers: ['public.json'],
+    );
+    final selected = await openFile(acceptedTypeGroups: [archiveType]);
+    if (selected == null) return;
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Impor workspace baru?'),
+        content: const Text(
+          'Data akan ditambahkan sebagai workspace terpisah. Workspace yang sudah ada tidak akan ditimpa. '
+          'Impor hanya mendukung arsip KaSheer JSON schema v1.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Impor'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _busy = true);
+    try {
+      final content = await selected.readAsString();
+      final importedBusinessId = await ref
+          .read(localDatabaseProvider)
+          .importBusinessDataJson(content);
+      if (!mounted) return;
+      onWorkspaceImported?.call(importedBusinessId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Workspace berhasil diimpor. Pilih workspace melalui judul aplikasi.'),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Impor data gagal: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _exportBusinessData() async {
     setState(() => _busy = true);
     try {
@@ -170,6 +225,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 onPressed: _busy ? null : _exportBusinessData,
                 icon: const Icon(Icons.file_download_outlined),
                 label: const Text('Ekspor data bisnis (JSON)'),
+              )),
+              const SizedBox(height: 8),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                onPressed: _busy ? null : _importBusinessData,
+                icon: const Icon(Icons.file_upload_outlined),
+                label: const Text('Impor workspace dari JSON'),
               )),
               const SizedBox(height: 8),
               SizedBox(width: double.infinity, child: OutlinedButton.icon(
