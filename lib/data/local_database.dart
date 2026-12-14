@@ -127,6 +127,21 @@ class LocalDatabase {
       currency_code TEXT NOT NULL, status TEXT NOT NULL, provider_reference TEXT,
       created_at_utc TEXT NOT NULL
     )""",
+    """CREATE TABLE refunds (
+      id TEXT PRIMARY KEY, sale_id TEXT NOT NULL REFERENCES sales(id),
+      amount_minor INTEGER NOT NULL CHECK(amount_minor > 0), reason TEXT NOT NULL,
+      status TEXT NOT NULL, created_at_utc TEXT NOT NULL
+    )""",
+    """CREATE TABLE refund_lines (
+      id TEXT PRIMARY KEY, refund_id TEXT NOT NULL REFERENCES refunds(id),
+      sale_line_id TEXT NOT NULL REFERENCES sale_lines(id), product_id TEXT,
+      quantity_scaled INTEGER NOT NULL, amount_minor INTEGER NOT NULL
+    )""",
+    """CREATE TABLE refund_payments (
+      id TEXT PRIMARY KEY, refund_id TEXT NOT NULL REFERENCES refunds(id),
+      method TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+      currency_code TEXT NOT NULL, status TEXT NOT NULL, created_at_utc TEXT NOT NULL
+    )""",
     """CREATE TABLE inventory_movements (
       id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
       outlet_id TEXT NOT NULL REFERENCES outlets(id),
@@ -322,6 +337,107 @@ class LocalDatabase {
       [productId],
     );
     return (result.first['balance'] as int?) ?? 0;
+  }
+
+
+  Future<void> refundSale({
+    required String refundId,
+    required String saleId,
+    required String businessId,
+    required String outletId,
+    required String reason,
+    required String refundMethod,
+    required bool restockItems,
+    required String eventId,
+  }) async {
+    if (reason.trim().isEmpty || !{'cash', 'bank_transfer'}.contains(refundMethod)) {
+      throw ArgumentError('Alasan dan metode refund tidak valid.');
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      final sales = await txn.query('sales',
+          where: 'id = ? AND business_id = ? AND outlet_id = ? AND status = ?',
+          whereArgs: [saleId, businessId, outletId, 'completed'], limit: 1);
+      if (sales.isEmpty) throw StateError('Transaksi tidak ditemukan atau sudah pernah direfund.');
+      final sale = sales.first;
+      final lines = await txn.query('sale_lines', where: 'sale_id = ?', whereArgs: [saleId]);
+      if (lines.isEmpty) throw StateError('Detail transaksi tidak ditemukan.');
+      final total = sale['total_minor'] as int;
+      final currency = sale['currency_code'] as String;
+      String? shiftId;
+      if (refundMethod == 'cash') {
+        final shifts = await txn.query('shifts',
+            where: 'business_id = ? AND outlet_id = ? AND status = ?',
+            whereArgs: [businessId, outletId, 'open'], limit: 1);
+        if (shifts.isEmpty) throw StateError('Buka shift kasir untuk melakukan refund tunai.');
+        shiftId = shifts.first['id'] as String;
+        final cashRows = await txn.rawQuery(
+          "SELECT COALESCE(SUM(amount_minor), 0) AS balance FROM cash_movements WHERE shift_id = ? AND movement_type IN ('opening_float','cash_sale','cash_in','cash_out')",
+          [shiftId],
+        );
+        final cashBalance = (cashRows.first['balance'] as int?) ?? 0;
+        if (cashBalance < total) throw StateError('Kas shift tidak cukup untuk refund tunai.');
+      }
+
+      await txn.insert('refunds', {
+        'id': refundId, 'sale_id': saleId, 'amount_minor': total,
+        'reason': reason.trim(), 'status': 'completed', 'created_at_utc': now,
+      });
+      final returnedLines = <Map<String, Object?>>[];
+      for (var index = 0; index < lines.length; index++) {
+        final line = lines[index];
+        final productId = line['product_id'] as String?;
+        final quantity = line['quantity_scaled'] as int;
+        final lineAmount = line['line_total_minor'] as int;
+        await txn.insert('refund_lines', {
+          'id': '$refundId-line-${index + 1}', 'refund_id': refundId,
+          'sale_line_id': line['id'], 'product_id': productId,
+          'quantity_scaled': quantity, 'amount_minor': lineAmount,
+        });
+        if (restockItems && productId != null) {
+          await txn.insert('inventory_movements', {
+            'id': '$refundId-stock-${index + 1}', 'business_id': businessId,
+            'outlet_id': outletId, 'product_id': productId,
+            'movement_type': 'customer_return', 'quantity_scaled': quantity,
+            'quantity_scale': line['quantity_scale'], 'reference_type': 'refund',
+            'reference_id': refundId, 'occurred_at_utc': now,
+          });
+        }
+        returnedLines.add({
+          'productId': productId, 'quantity': quantity, 'amountMinor': lineAmount,
+        });
+      }
+      await txn.insert('refund_payments', {
+        'id': '$refundId-payment', 'refund_id': refundId,
+        'method': refundMethod, 'amount_minor': total,
+        'currency_code': currency, 'status': 'completed', 'created_at_utc': now,
+      });
+      if (shiftId != null) {
+        await txn.insert('cash_movements', {
+          'id': '$refundId-cash', 'shift_id': shiftId,
+          'movement_type': 'cash_out', 'amount_minor': -total,
+          'reason': 'Refund ${sale['receipt_number']}', 'created_at_utc': now,
+        });
+      }
+      await txn.update('sales', {'status': 'refunded'}, where: 'id = ?', whereArgs: [saleId]);
+      final payload = jsonEncode({
+        'refundId': refundId, 'saleId': saleId, 'receiptNumber': sale['receipt_number'],
+        'amountMinor': total, 'currencyCode': currency, 'reason': reason.trim(),
+        'method': refundMethod, 'restockItems': restockItems, 'lines': returnedLines,
+      });
+      await txn.insert('sync_outbox', {
+        'event_id': eventId, 'business_id': businessId,
+        'aggregate_type': 'sale', 'aggregate_id': saleId,
+        'event_type': 'SaleRefunded', 'schema_version': 1,
+        'payload_json': payload, 'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending', 'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '$refundId-audit', 'business_id': businessId,
+        'action': 'sale.refunded', 'entity_type': 'sale', 'entity_id': saleId,
+        'metadata_json': payload, 'occurred_at_utc': now,
+      });
+    });
   }
 
   Future<List<Map<String, Object?>>> listSales(String businessId) =>
