@@ -16,7 +16,7 @@ This status reports implementation evidence, not product promises. The approved 
 - Cash shift open/close, opening float, cash in/out, expected cash, and variance calculation.
 - Full-sale refund workflow with audit, cash refund reconciliation, and optional returned-stock movement.
 - Customer and supplier directory with local records, audit, and outbox event writes.
-- Cash checkout requiring an open shift; sale, line snapshots, payment, inventory movements, cash movement, audit, and outbox are committed atomically.
+- POS checkout for cash, bank transfer, card, and other manual payments. Cash checkout requires an open shift; non-cash manual payments do not alter the cash drawer. Sale, line snapshots, payment, inventory movements, audit, and outbox are committed atomically.
 - Basic expense entry, including cash-shift reconciliation for cash expenses.
 - Local sales history and dashboard summary.
 - Receipt detail preview and text sharing/export.
