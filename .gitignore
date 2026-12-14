@@ -1,16 +1,24 @@
-# Dependencies and package-manager state
-node_modules/
-.pnpm-store/
-.expo/
-.expo-shared/
-
-# Build output
-dist/
+# Dart and Flutter
+.dart_tool/
+.packages
+.pub/
+.pub-cache/
+.flutter-plugins
+.flutter-plugins-dependencies
 build/
-web-build/
 coverage/
+.flutter-plugins-dependencies
 
-# Local environment and secrets
+# Generated platform configuration
+android/local.properties
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+macos/Flutter/Generated.xcconfig
+macos/Flutter/flutter_export_environment.sh
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+
+# Local secrets and signing material
 .env
 .env.*
 !.env.example
@@ -19,14 +27,13 @@ coverage/
 *.p8
 *.p12
 *.mobileprovision
+key.properties
 
-# OS and editor
+# IDE and operating system
+.idea/
+.vscode/
 .DS_Store
 Thumbs.db
-.vscode/
-.idea/
 
 # Logs
 *.log
-npm-debug.log*
-pnpm-debug.log*
