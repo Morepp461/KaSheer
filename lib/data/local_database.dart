@@ -807,17 +807,12 @@ class LocalDatabase {
       }
       final rows = <Map<String, Object?>>[];
       for (final rawRow in rawRows) {
-        if (rawRow is! Map) {
+        if (rawRow is! Map<String, dynamic>) {
           throw FormatException('Baris tabel $table tidak valid.');
         }
-        final row = <String, Object?>{};
-        for (final entry in rawRow.entries) {
-          if (entry.key is! String) {
-            throw FormatException('Kolom tabel $table tidak valid.');
-          }
-          row[entry.key as String] = entry.value;
-        }
-        rows.add(row);
+        rows.add(<String, Object?>{
+          for (final entry in rawRow.entries) entry.key: entry.value,
+        });
       }
       return rows;
     }
