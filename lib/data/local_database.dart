@@ -357,6 +357,73 @@ class LocalDatabase {
   }
 
 
+  Future<Map<String, Object?>> getSalesPaymentReport(String businessId) async {
+    final sales = await database.rawQuery(
+      'SELECT COUNT(*) AS count, COALESCE(SUM(total_minor), 0) AS gross '
+      'FROM sales WHERE business_id = ?',
+      [businessId],
+    );
+    final refunds = await database.rawQuery(
+      'SELECT COALESCE(SUM(r.amount_minor), 0) AS total '
+      'FROM refunds r JOIN sales s ON s.id = r.sale_id WHERE s.business_id = ?',
+      [businessId],
+    );
+    final payments = await database.rawQuery(
+      '''SELECT method, SUM(amount_minor) AS amount FROM (
+        SELECT p.method AS method, p.amount_minor AS amount_minor
+        FROM payments p JOIN sales s ON s.id = p.sale_id
+        WHERE s.business_id = ? AND p.status = 'completed'
+        UNION ALL
+        SELECT rp.method AS method, -rp.amount_minor AS amount_minor
+        FROM refund_payments rp
+        JOIN refunds r ON r.id = rp.refund_id
+        JOIN sales s ON s.id = r.sale_id
+        WHERE s.business_id = ? AND rp.status = 'completed'
+      ) GROUP BY method ORDER BY method''',
+      [businessId, businessId],
+    );
+    final gross = (sales.first['gross'] as int?) ?? 0;
+    final refundTotal = (refunds.first['total'] as int?) ?? 0;
+    return {
+      'salesCount': (sales.first['count'] as int?) ?? 0,
+      'grossSales': gross,
+      'refunds': refundTotal,
+      'netSales': gross - refundTotal,
+      'paymentsByMethod': payments,
+    };
+  }
+
+  Future<List<Map<String, Object?>>> getStockReport(
+    String businessId,
+    String outletId,
+  ) =>
+      database.rawQuery(
+        '''SELECT p.id, p.sku, p.name, p.unit,
+          COALESCE(SUM(m.quantity_scaled), 0) AS quantity_scaled,
+          COALESCE(MAX(m.quantity_scale), 1) AS quantity_scale
+        FROM products p
+        LEFT JOIN inventory_movements m
+          ON m.product_id = p.id AND m.outlet_id = ?
+        WHERE p.business_id = ? AND p.active = 1
+        GROUP BY p.id, p.sku, p.name, p.unit
+        ORDER BY p.name COLLATE NOCASE''',
+        [outletId, businessId],
+      );
+
+  Future<List<Map<String, Object?>>> listRecentInventoryMovements(
+    String businessId,
+    String outletId,
+  ) =>
+      database.rawQuery(
+        '''SELECT m.id, m.movement_type, m.quantity_scaled, m.quantity_scale,
+          m.occurred_at_utc, p.name AS product_name, p.sku
+        FROM inventory_movements m
+        JOIN products p ON p.id = m.product_id
+        WHERE m.business_id = ? AND m.outlet_id = ?
+        ORDER BY m.occurred_at_utc DESC LIMIT 30''',
+        [businessId, outletId],
+      );
+
   Future<List<Map<String, Object?>>> listSyncEvents(String businessId) =>
       database.query('sync_outbox', where: 'business_id = ?', whereArgs: [businessId],
           orderBy: 'created_at_utc DESC', limit: 100);
