@@ -53,7 +53,7 @@ The client verifies the response HMAC and rejects unsigned or invalid responses.
 
 Delivery states: pending, sending, acknowledged, retry_wait, quarantined. Repeated delivery must not repeat business effects. Relay storage must enforce a unique event ID per business and preserve origin sequence order. A receiver must durably record an inbox event before acknowledging it. An event is acknowledged as applied only after its business effects and inbox status are committed atomically.
 
-The current app has outbox hash verification, retry backoff, acknowledgement, and quarantine handling. Incoming event application, durable inbox payload storage, peer cursors, replay protection on a relay, and conflict UI are not implemented yet.
+The current app has outbox hash verification, retry backoff, acknowledgement, and quarantine handling. It can pull batches, verify event payload hashes, validate that the origin device is active for the business, durably store incoming envelopes, and advance a per-business/per-transport cursor only after inbox storage succeeds. The app provides secure-storage configuration for the relay credentials. Incoming event application into operational tables, authenticated pairing/revocation UI, peer conflict resolution, and a relay implementation are not implemented yet.
 
 ## Conflict handling
 
@@ -65,6 +65,6 @@ Backups must include schema/module metadata, be encrypted, integrity-checked, an
 
 ## Current implementation boundary
 
-Implemented: encrypted local database setup, local outbox writes, outbox retry/hash checks, and a signed HTTPS transport client for customer-operated relay/LAN endpoints.
+Implemented: encrypted local database setup, local outbox writes, outbox retry/hash checks, signed HTTPS transport client, secure relay credential storage, bidirectional pull/push orchestration, durable incoming event storage, and cursor persistence.
 
 Not implemented: relay server, device pairing/revocation UI, event inbox persistence/application, cursor-based pull orchestration, peer conflict resolution, end-to-end payload encryption independent of TLS, and a production security certification. This document is a protocol contract, not a claim that synchronization is production-ready.
