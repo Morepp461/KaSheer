@@ -251,7 +251,10 @@ class _ProductDialogState extends State<_ProductDialog> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _unit,
-                    decoration: const InputDecoration(labelText: 'Satuan (contoh: pcs, kg, jam)'),
+                    decoration: const InputDecoration(
+                      labelText: 'Satuan (contoh: pcs, kg, jam)',
+                      helperText: 'Jumlah stok dan transaksi saat ini menggunakan bilangan bulat. Pecahan seperti 0,5 kg belum didukung.',
+                    ),
                     validator: (value) => value == null || value.trim().isEmpty
                         ? 'Satuan wajib diisi.'
                         : null,
@@ -270,7 +273,10 @@ class _ProductDialogState extends State<_ProductDialog> {
                     controller: _stock,
                     enabled: _type == 'product',
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Stok awal'),
+                    decoration: const InputDecoration(
+                      labelText: 'Stok awal',
+                      helperText: 'Masukkan jumlah bilangan bulat; stok pecahan belum didukung.',
+                    ),
                     validator: (value) {
                       if (_type == 'service') return null;
                       final stock = int.tryParse(value ?? '');

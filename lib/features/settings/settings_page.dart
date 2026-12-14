@@ -227,6 +227,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 label: const Text('Ekspor data bisnis (JSON)'),
               )),
               const SizedBox(height: 8),
+              const Text('Peringatan: ekspor JSON tidak dienkripsi. Gunakan backup terenkripsi untuk arsip yang perlu dilindungi dengan kata sandi.', style: TextStyle(color: Colors.deepOrange)),
+              const SizedBox(height: 8),
               SizedBox(width: double.infinity, child: OutlinedButton.icon(
                 onPressed: _busy ? null : _importBusinessData,
                 icon: const Icon(Icons.file_upload_outlined),
@@ -268,7 +270,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Privasi dan data', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             SizedBox(height: 8),
-            Text('Database operasional disimpan di perangkat. KaSheer tidak mengirim data transaksi ke server pengembang. Sinkronisasi multi-perangkat belum siap digunakan; build ini baru memiliki antrean event keluar dan adapter HTTPS, belum memiliki pairing dan penerapan event masuk.'),
+            Text('Database operasional disimpan di perangkat. KaSheer tidak mengirim data transaksi ke server pengembang. Sinkronisasi multi-perangkat belum siap digunakan untuk operasional: tersedia coordinator push/pull dan validasi event masuk, tetapi belum ada pairing kriptografis, tanda tangan perangkat per event, enkripsi payload end-to-end, maupun relay yang siap dipakai.'),
           ]),
         )),
       ],
