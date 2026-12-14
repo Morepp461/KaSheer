@@ -17,6 +17,7 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
   String _industry = 'retail';
   String _currency = 'IDR';
   String _stockPolicy = 'block_negative';
+  String _timezone = 'Asia/Jakarta';
   bool _saving = false;
 
   @override
@@ -35,7 +36,7 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
         name: _name.text,
         industryCode: _industry,
         currencyCode: _currency,
-        timezone: DateTime.now().timeZoneName,
+        timezone: _timezone,
         stockPolicy: _stockPolicy,
       );
       if (mounted) Navigator.of(context).pop(true);
@@ -104,6 +105,19 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
                     DropdownMenuItem(value: 'MYR', child: Text('MYR · Malaysian Ringgit')),
                   ],
                   onChanged: (value) => setState(() => _currency = value ?? 'IDR'),
+                ),
+
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _timezone,
+                  decoration: const InputDecoration(labelText: 'Zona waktu bisnis'),
+                  items: const [
+                    DropdownMenuItem(value: 'Asia/Jakarta', child: Text('WIB · Asia/Jakarta')),
+                    DropdownMenuItem(value: 'Asia/Makassar', child: Text('WITA · Asia/Makassar')),
+                    DropdownMenuItem(value: 'Asia/Jayapura', child: Text('WIT · Asia/Jayapura')),
+                    DropdownMenuItem(value: 'UTC', child: Text('UTC')),
+                  ],
+                  onChanged: (value) => setState(() => _timezone = value ?? 'Asia/Jakarta'),
                 ),
                 const SizedBox(height: 22),
                 Text('Kebijakan stok saat offline', style: Theme.of(context).textTheme.titleMedium),
