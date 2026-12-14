@@ -447,7 +447,7 @@ class LocalDatabase {
         FROM products p
         LEFT JOIN inventory_movements m
           ON m.product_id = p.id AND m.outlet_id = ?
-        WHERE p.business_id = ? AND p.active = 1
+        WHERE p.business_id = ? AND p.active = 1 AND p.track_inventory = 1
         GROUP BY p.id, p.sku, p.name, p.unit
         ORDER BY p.name COLLATE NOCASE''',
         [outletId, businessId],
