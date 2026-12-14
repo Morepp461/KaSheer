@@ -9,7 +9,7 @@ This status reports implementation evidence, not product promises. The approved 
 - First-run business setup with industry template, currency, IANA timezone, and stock policy.
 - SQLCipher-selected SQLite initialization and platform secure-storage key handling.
 - A lost or invalid database key now causes initialization to stop when database/WAL/SHM files already exist; it will not silently create a replacement key over existing data.
-- Initial schema for business, outlet, catalog, sales, sale lines, payments, inventory movements, shifts, cash movements, expenses, module catalog/configuration, audit, and sync outbox.
+- Versioned SQLite schema v2 with an explicit v1→v2 migration and migration-ledger entry; migration idempotency is covered by a database migration test.
 - Industry template/module registry foundation; disabling a module preserves stored records.
 - Product creation with opening stock and outbox event in one database transaction.
 - Manual inventory adjustment with audit and outbox event.
@@ -30,7 +30,7 @@ This status reports implementation evidence, not product promises. The approved 
 - Flutter CI for formatting, analysis, tests, and native debug builds.
 
 ## Not implemented yet
-- Versioned schema migration framework and migration/rollback tests. The current local schema is still version 1; do not claim upgrade migration support.
+- Additional schema migrations beyond v2 and full migration interruption/rollback testing.
 - A customer-operated relay server implementing the documented sync protocol.
 - End-to-end inbound sync orchestration, durable inbox/cursor flow, workspace bootstrap/snapshot exchange, and multi-device interoperability.
 - LAN discovery and direct peer transport.
@@ -49,7 +49,7 @@ This status reports implementation evidence, not product promises. The approved 
 ## Validation status
 CI run #205 on the temporary validation PR passed Dart formatting, Flutter analysis, unit tests, and the Windows debug build. At the last check, Android and iOS debug builds were still running and Linux/macOS steps had not completed. CI run #206 was cancelled when newer commits superseded it.
 
-The current branch head includes database-key safety, reports, receipt preview/export, and transactional JSON workspace import/export. The latest snapshot is awaiting a completed CI run. A green result on an earlier snapshot is not evidence for the current branch head.
+The current branch head includes database-key safety, backup integrity/WAL checks, v1→v2 schema migration, reports, receipt preview/export, and transactional JSON workspace import/export. The latest snapshot is awaiting a completed CI run. A green result on an earlier snapshot is not evidence for the current branch head.
 
 The HTTPS transport has limited unit coverage and has not passed full relay/database integration tests. HMAC authenticates transport requests/responses only; it does not replace the specification's per-event device signature or encrypted payload requirement.
 
