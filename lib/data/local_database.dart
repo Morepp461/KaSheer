@@ -42,8 +42,8 @@ class LocalDatabase {
     final support = await getApplicationSupportDirectory();
     final directory = Directory(p.join(support.path, 'kasheer'));
     await directory.create(recursive: true);
-    final key = await _loadOrCreateKey();
     _databasePath = p.join(directory.path, 'kasheer.db');
+    final key = await _loadOrCreateKey(_databasePath!);
     _databaseKey = key;
     final escapedKey = key.replaceAll("'", "''");
     _database = await databaseFactoryFfi.openDatabase(
@@ -102,9 +102,21 @@ class LocalDatabase {
 
   String? get localDeviceId => _deviceId;
 
-  Future<String> _loadOrCreateKey() async {
+  Future<String> _loadOrCreateKey(String databasePath) async {
     final existing = await _secureStorage.read(key: _keyName);
     if (existing != null && existing.length >= 40) return existing;
+
+    final hasDatabaseArtifacts =
+        await File(databasePath).exists() ||
+        await File('$databasePath-wal').exists() ||
+        await File('$databasePath-shm').exists();
+    if (hasDatabaseArtifacts) {
+      throw StateError(
+        'Kunci database KaSheer hilang atau tidak valid, sementara file database masih ada. '
+        'Data tidak akan ditimpa dengan kunci baru. Pulihkan dari backup terenkripsi yang valid.',
+      );
+    }
+
     final random = Random.secure();
     final bytes = List<int>.generate(32, (_) => random.nextInt(256));
     final key = base64UrlEncode(bytes);
