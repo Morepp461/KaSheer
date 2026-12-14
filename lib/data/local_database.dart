@@ -7,9 +7,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:uuid/uuid.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../modules/module_registry.dart';
 
 final localDatabaseProvider = Provider<LocalDatabase>((ref) {
   throw StateError('LocalDatabase has not been initialized.');
@@ -159,6 +162,15 @@ class LocalDatabase {
       movement_type TEXT NOT NULL, amount_minor INTEGER NOT NULL,
       reason TEXT, created_at_utc TEXT NOT NULL
     )""",
+    """CREATE TABLE module_catalog (
+      id TEXT PRIMARY KEY, display_name TEXT NOT NULL, description TEXT NOT NULL,
+      dependencies_json TEXT NOT NULL, industries_json TEXT NOT NULL, version INTEGER NOT NULL
+    )""",
+    """CREATE TABLE workspace_modules (
+      business_id TEXT NOT NULL REFERENCES businesses(id), module_id TEXT NOT NULL REFERENCES module_catalog(id),
+      enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), settings_json TEXT NOT NULL DEFAULT '{}',
+      enabled_at_utc TEXT, PRIMARY KEY(business_id, module_id)
+    )""",
     """CREATE TABLE customers (
       id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
       name TEXT NOT NULL, phone TEXT, email TEXT, notes TEXT, created_at_utc TEXT NOT NULL
@@ -202,11 +214,69 @@ class LocalDatabase {
         'id': outletId, 'business_id': id, 'name': 'Outlet Utama',
         'created_at_utc': now,
       });
+      final template = ModuleRegistry.templateFor(industryCode);
+      for (final module in ModuleRegistry.modules) {
+        await txn.insert('module_catalog', {
+          'id': module.id, 'display_name': module.name, 'description': module.description,
+          'dependencies_json': jsonEncode(module.dependencies),
+          'industries_json': jsonEncode(module.industries), 'version': 1,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        final enabled = template.defaultModules.contains(module.id);
+        await txn.insert('workspace_modules', {
+          'business_id': id, 'module_id': module.id, 'enabled': enabled ? 1 : 0,
+          'settings_json': '{}', 'enabled_at_utc': enabled ? now : null,
+        });
+      }
       await txn.insert('audit_logs', {
         'id': '${id}_created', 'business_id': id, 'action': 'business.created',
         'entity_type': 'business', 'entity_id': id,
         'metadata_json': jsonEncode({'industry': industryCode}), 'occurred_at_utc': now,
       });
+    });
+  }
+
+
+  Future<List<Map<String, Object?>>> listWorkspaceModules(String businessId) =>
+      database.rawQuery(
+        'SELECT m.id, m.display_name, m.description, m.dependencies_json, w.enabled FROM module_catalog m JOIN workspace_modules w ON w.module_id = m.id WHERE w.business_id = ? ORDER BY m.display_name COLLATE NOCASE',
+        [businessId],
+      );
+
+  Future<void> setModuleEnabled({
+    required String businessId,
+    required String moduleId,
+    required bool enabled,
+  }) async {
+    final modules = await listWorkspaceModules(businessId);
+    final byId = {for (final module in modules) module['id'] as String: module};
+    final target = byId[moduleId];
+    if (target == null) throw StateError('Module tidak ditemukan.');
+    if (enabled) {
+      final dependencies = (jsonDecode(target['dependencies_json'] as String) as List<dynamic>).cast<String>();
+      for (final dependency in dependencies) {
+        if ((byId[dependency]?['enabled'] as int? ?? 0) != 1) {
+          throw StateError('Aktifkan modul prasyarat terlebih dahulu: $dependency.');
+        }
+      }
+    } else {
+      for (final module in modules) {
+        if ((module['enabled'] as int) != 1) continue;
+        final dependencies = (jsonDecode(module['dependencies_json'] as String) as List<dynamic>).cast<String>();
+        if (dependencies.contains(moduleId)) {
+          throw StateError('Modul ini masih dibutuhkan oleh ${module['display_name']}.');
+        }
+      }
+    }
+    await database.update('workspace_modules', {
+      'enabled': enabled ? 1 : 0,
+      'enabled_at_utc': enabled ? DateTime.now().toUtc().toIso8601String() : null,
+    }, where: 'business_id = ? AND module_id = ?', whereArgs: [businessId, moduleId]);
+    await database.insert('audit_logs', {
+      'id': const Uuid().v4(), 'business_id': businessId,
+      'action': enabled ? 'module.enabled' : 'module.disabled',
+      'entity_type': 'module', 'entity_id': moduleId,
+      'metadata_json': jsonEncode({'enabled': enabled}),
+      'occurred_at_utc': DateTime.now().toUtc().toIso8601String(),
     });
   }
 
