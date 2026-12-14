@@ -6,25 +6,41 @@ int currencyScale(String currency) {
 }
 
 int parseMoneyToMinor(String input, String currency) {
-  final value = input.trim().replaceAll(' ', '');
+  var value = input.trim().replaceAll(' ', '');
   if (value.isEmpty) throw const FormatException('Nominal wajib diisi.');
-  final normalized = value.replaceAll(',', '.');
-  final parts = normalized.split('.');
-  if (parts.length > 2 || parts.any((part) => part.isEmpty && parts.length > 1)) {
+  final scale = currencyScale(currency);
+  if (scale == 0) {
+    value = value.replaceAll('.', '').replaceAll(',', '');
+    final whole = int.tryParse(value);
+    if (whole == null || whole < 0) throw const FormatException('Nominal tidak valid.');
+    if (whole > 9007199254740991) throw const FormatException('Nominal terlalu besar.');
+    return whole;
+  }
+
+  if (value.contains(',') && value.contains('.')) {
+    if (value.lastIndexOf(',') > value.lastIndexOf('.')) {
+      value = value.replaceAll('.', '').replaceAll(',', '.');
+    } else {
+      value = value.replaceAll(',', '');
+    }
+  } else if (value.contains(',')) {
+    value = value.replaceAll(',', '.');
+  }
+
+  final parts = value.split('.');
+  if (parts.length > 2 || parts.any((part) => part.isEmpty)) {
     throw const FormatException('Format nominal tidak valid.');
   }
-  final scale = currencyScale(currency);
-  final whole = int.tryParse(parts.first.replaceAll('.', ''));
+  final whole = int.tryParse(parts.first);
   if (whole == null || whole < 0) throw const FormatException('Nominal tidak valid.');
   var fraction = 0;
   if (parts.length == 2) {
-    if (scale == 0 || parts[1].length > scale || int.tryParse(parts[1]) == null) {
+    if (parts[1].length > scale || int.tryParse(parts[1]) == null) {
       throw const FormatException('Jumlah angka desimal tidak sesuai mata uang.');
     }
     fraction = int.parse(parts[1].padRight(scale, '0'));
   }
-  final multiplier = scale == 0 ? 1 : 100;
-  final result = whole * multiplier + fraction;
+  final result = whole * 100 + fraction;
   if (result > 9007199254740991) throw const FormatException('Nominal terlalu besar.');
   return result;
 }
