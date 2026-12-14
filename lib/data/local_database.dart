@@ -1332,6 +1332,9 @@ class LocalDatabase {
         throw const FormatException('Versi skema backup tidak didukung.');
       }
       await validationDb.rawQuery('SELECT COUNT(*) FROM businesses');
+    } catch (_) {
+      if (await tempFile.exists()) await tempFile.delete();
+      rethrow;
     } finally {
       await validationDb?.close();
       await _deleteDatabaseSidecars(tempPath);
