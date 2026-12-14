@@ -25,9 +25,9 @@ jobs:
           channel: stable
           cache: true
       - name: Install Linux build dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libssl-dev
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libssl-dev libsecret-1-dev
       - name: Generate native platform scaffolding
-        run: flutter create --platforms=android,linux --project-name kasheer --org com.kasheer .
+        run: bash tool/bootstrap_platforms.sh android,linux
       - name: Resolve dependencies
         run: flutter pub get
       - name: Format Dart sources
@@ -63,7 +63,7 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Windows scaffolding
-        run: flutter create --platforms=windows --project-name kasheer --org com.kasheer .
+        run: .\\tool\\bootstrap_platforms.ps1 windows
       - run: flutter pub get
       - run: flutter build windows --debug
 
@@ -81,7 +81,7 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Apple platform scaffolding
-        run: flutter create --platforms=ios,macos --project-name kasheer --org com.kasheer .
+        run: bash tool/bootstrap_platforms.sh ios,macos
       - run: flutter pub get
       - run: flutter build ios --debug --no-codesign
       - run: flutter build macos --debug
