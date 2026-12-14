@@ -49,7 +49,7 @@ class LocalDatabase {
     _database = await databaseFactoryFfi.openDatabase(
       _databasePath!,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onConfigure: (db) async {
           await db.execute("PRAGMA key = '$escapedKey'");
           await db.execute('PRAGMA foreign_keys = ON');
@@ -61,10 +61,30 @@ class LocalDatabase {
             await db.execute(statement);
           }
           await db.insert('schema_migrations', {
-            'version': 1,
-            'description': 'Initial KaSheer local POS schema',
+            'version': 2,
+            'description': 'Initial KaSheer local POS schema with durable sync inbox and cursors',
             'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
           });
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute("ALTER TABLE sync_inbox ADD COLUMN business_id TEXT");
+            await db.execute("ALTER TABLE sync_inbox ADD COLUMN aggregate_type TEXT");
+            await db.execute("ALTER TABLE sync_inbox ADD COLUMN aggregate_id TEXT");
+            await db.execute("ALTER TABLE sync_inbox ADD COLUMN event_type TEXT");
+            await db.execute("ALTER TABLE sync_inbox ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1");
+            await db.execute("ALTER TABLE sync_inbox ADD COLUMN origin_sequence INTEGER NOT NULL DEFAULT 0");
+            await db.execute("ALTER TABLE sync_inbox ADD COLUMN payload_json TEXT NOT NULL DEFAULT '{}'");
+            await db.execute("ALTER TABLE sync_inbox ADD COLUMN payload_hash TEXT NOT NULL DEFAULT ''");
+            await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_inbox_origin_sequence ON sync_inbox(business_id, origin_device_id, origin_sequence)");
+            await db.execute("CREATE TABLE IF NOT EXISTS sync_cursors (business_id TEXT NOT NULL, transport_id TEXT NOT NULL, cursor TEXT, updated_at_utc TEXT NOT NULL, PRIMARY KEY(business_id, transport_id))");
+            await db.execute("CREATE TABLE IF NOT EXISTS sync_conflicts (id TEXT PRIMARY KEY, business_id TEXT NOT NULL, event_id TEXT NOT NULL, aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL, reason TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at_utc TEXT NOT NULL, resolved_at_utc TEXT)");
+            await db.insert('schema_migrations', {
+              'version': 2,
+              'description': 'Durable sync inbox, cursors and conflict records',
+              'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
+            });
+          }
         },
       ),
     );
@@ -206,8 +226,23 @@ class LocalDatabase {
       created_at_utc TEXT NOT NULL, UNIQUE(origin_device_id, origin_sequence)
     )""",
     """CREATE TABLE sync_inbox (
-      event_id TEXT PRIMARY KEY, origin_device_id TEXT NOT NULL,
-      received_at_utc TEXT NOT NULL, applied_at_utc TEXT, status TEXT NOT NULL
+      event_id TEXT PRIMARY KEY, business_id TEXT NOT NULL,
+      aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL, event_type TEXT NOT NULL,
+      schema_version INTEGER NOT NULL, origin_device_id TEXT NOT NULL,
+      origin_sequence INTEGER NOT NULL, payload_json TEXT NOT NULL, payload_hash TEXT NOT NULL,
+      received_at_utc TEXT NOT NULL, applied_at_utc TEXT,
+      status TEXT NOT NULL CHECK(status IN ('received','applied','conflict','quarantined')),
+      UNIQUE(business_id, origin_device_id, origin_sequence)
+    )""",
+    """CREATE TABLE sync_cursors (
+      business_id TEXT NOT NULL, transport_id TEXT NOT NULL, cursor TEXT,
+      updated_at_utc TEXT NOT NULL, PRIMARY KEY(business_id, transport_id)
+    )""",
+    """CREATE TABLE sync_conflicts (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL, event_id TEXT NOT NULL,
+      aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL, reason TEXT NOT NULL,
+      payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+      created_at_utc TEXT NOT NULL, resolved_at_utc TEXT
     )""",
     """CREATE TABLE audit_logs (
       id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
