@@ -338,7 +338,7 @@ class LocalDatabase {
       return (rows.first['value'] as int?) ?? 0;
     }
     final grossSales = await sum(
-      'SELECT COALESCE(SUM(total_minor), 0) AS value FROM sales WHERE business_id = ?',
+      'SELECT COALESCE(SUM(total_minor), 0) AS value FROM sales WHERE business_id = ? AND status IN ('completed', 'refunded')',
       [businessId],
     );
     final refunds = await sum(
@@ -365,14 +365,14 @@ class LocalDatabase {
     );
     final refunds = await database.rawQuery(
       'SELECT COALESCE(SUM(r.amount_minor), 0) AS total '
-      'FROM refunds r JOIN sales s ON s.id = r.sale_id WHERE s.business_id = ?',
+      'FROM refunds r JOIN sales s ON s.id = r.sale_id WHERE s.business_id = ? AND r.status = 'completed' AND s.status IN ('completed', 'refunded')',
       [businessId],
     );
     final payments = await database.rawQuery(
       '''SELECT method, SUM(amount_minor) AS amount FROM (
         SELECT p.method AS method, p.amount_minor AS amount_minor
         FROM payments p JOIN sales s ON s.id = p.sale_id
-        WHERE s.business_id = ? AND p.status = 'completed'
+        WHERE s.business_id = ? AND s.status IN ('completed', 'refunded') AND p.status = 'completed'
         UNION ALL
         SELECT rp.method AS method, -rp.amount_minor AS amount_minor
         FROM refund_payments rp
