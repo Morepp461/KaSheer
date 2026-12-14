@@ -135,8 +135,10 @@ class AuthenticatedHttpSyncTransport implements SyncTransport {
     if (!_constantTimeEquals(expected, responseSignature)) {
       throw const HttpException('Sync relay response signature is invalid.');
     }
-    _seenResponseNonces[responseNonce] = parsedTimestamp!;
-    if (_seenResponseNonces.length > 4096) _seenResponseNonces.clear();
+    if (_seenResponseNonces.length >= 4096) {
+      throw const HttpException('Sync response nonce cache limit reached; reconnect before continuing.');
+    }
+    _seenResponseNonces[responseNonce] = parsedTimestamp;
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException('Sync relay returned HTTP ' + response.statusCode.toString() + '.');
     }
