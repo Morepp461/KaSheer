@@ -801,12 +801,13 @@ class LocalDatabase {
       }
     }
     List<Map<String, Object?>> validatedRows(String table) {
-      final rawRows = rawTables[table] ?? <Object?>[];
-      if (rawRows is! List) {
+      final rawValue = rawTables[table];
+      if (rawValue == null) return <Map<String, Object?>>[];
+      if (rawValue is! List<dynamic>) {
         throw FormatException('Data tabel $table tidak valid.');
       }
       final rows = <Map<String, Object?>>[];
-      for (final rawRow in rawRows) {
+      for (final rawRow in rawValue) {
         if (rawRow is! Map<String, dynamic>) {
           throw FormatException('Baris tabel $table tidak valid.');
         }
