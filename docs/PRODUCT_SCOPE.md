@@ -1,45 +1,30 @@
 # KaSheer Product Scope
 
-## Vision
-A configurable point-of-sale system that adapts to different business types without requiring a separate app for every industry.
+The approved product source of truth is KaSheer Documentation v1.0. This repository summary is not permission to remove or narrow locked requirements.
 
-## Target devices
-- Android phones and tablets
-- iPhone and iPad
-- Desktop and laptop browsers through an installable PWA
-- Future native desktop packages where they provide a clear operational benefit
+## Product
+Native installable, cross-platform POS and business-management application for microbusinesses through enterprise.
 
-## Operating model
-- Offline-first operation with local data on every device.
-- Synchronization over a local network and through a customer-owned remote backend.
-- Customer-provided cloud infrastructure and credentials.
-- No mandatory centralized KaSheer-hosted customer database.
+## Target platforms
+Android, iOS/iPadOS, Windows, macOS, Linux. Native Flutter implementation is required. This is not a website or WebView wrapper.
 
-## Core POS capabilities
-1. Business setup, locations, registers, and staff.
-2. Product/service catalog, categories, variants, units, and barcodes.
-3. Cart, discounts, taxes, payments, receipts, refunds, and voids.
-4. Inventory balances and auditable stock movements.
-5. Customers, suppliers, and purchase receiving.
-6. Cash drawer, shifts, cash in/out, and reconciliation.
-7. Sales, inventory, and operational reports.
-8. Roles, permissions, and audit trail.
-9. Backup, restore, device pairing, and synchronization status.
+## Locked operating model
+- Local-first and offline-first.
+- SQLite is the primary operational database on each device.
+- LAN and remote synchronization are both required.
+- Cloud is selected, owned, or controlled by the customer.
+- No mandatory developer-owned central transaction database.
+- Encrypted backup and restore are required.
+- Hybrid subscription and lifetime licensing.
+- Industry modules and starter templates are configurable; disabling modules preserves history.
 
-## Industry templates
-- **Retail:** barcode-first checkout, variants, stock receiving, returns.
-- **Café/restaurant:** table/order flow, modifiers, kitchen tickets, service charges.
-- **Pharmacy:** catalog and inventory foundations; dispensing and regulated features remain gated pending legal and professional review.
-- **Workshop:** service jobs, labor, parts, estimates, and job status.
+## Core P0 scope
+Business/outlet setup; users, roles, and permissions; device registration; catalog; sales and payments; receipts; inventory movement ledger; customers and suppliers; cash drawer and shifts; expenses and basic finance; dashboards and reports; module registry/configuration; local migrations; LAN sync; remote sync adapter framework; backup/restore; import/export; audit logs; offline operation.
 
-A business can customize supported modules after selecting a template. Disabling a module must not silently delete historical records.
+## Industry catalog
+Retail, grocery, wholesale, fashion, electronics, pharmacy, clinic retail counter, workshop, café, restaurant, bakery, salon/barbershop, laundry, building materials, pet shop, services, and generic configurable business.
 
-## Scale
-The product should support a single cashier and multi-location organizations through the same domain model. Enterprise scale requires load, security, and operational validation before being claimed.
+Regulated pharmacy workflows require jurisdiction-specific professional/legal review. KaSheer does not claim legal, tax, accounting, medical, or pharmacy compliance certification.
 
-## First foundation milestone non-goals
-- Production payment-gateway integrations.
-- Tax/legal compliance claims for any country.
-- Full pharmacy dispensing workflows.
-- Native Windows/macOS installers.
-- A hosted multi-tenant cloud service operated by the KaSheer developer.
+## Implementation status
+The first local single-device workflow is being built. Sync, role enforcement, full module management, remote providers, licensing, and production release hardening remain separate acceptance milestones.
