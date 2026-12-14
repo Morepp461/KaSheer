@@ -105,7 +105,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       ),
       ProductsPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       PosPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
-      SalesPage(businessId: _businessId!, currency: _currency!),
+      SalesPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       ShiftPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       FinancePage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       SettingsPage(businessId: _businessId!),
