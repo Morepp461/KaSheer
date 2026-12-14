@@ -79,6 +79,32 @@ class _ShiftPageState extends ConsumerState<ShiftPage> {
     }
   }
 
+
+  Future<void> _recordMovement(String type) async {
+    final input = await showDialog<_CashMovementInput>(
+      context: context,
+      builder: (_) => _CashMovementDialog(currency: widget.currency, isCashIn: type == 'cash_in'),
+    );
+    if (input == null) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(localDatabaseProvider).recordCashMovement(
+        movementId: const Uuid().v4(),
+        businessId: widget.businessId,
+        outletId: widget.outletId,
+        amountMinor: input.amountMinor,
+        movementType: type,
+        reason: input.reason,
+        eventId: const Uuid().v4(),
+      );
+      await _load();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Mutasi kas gagal dicatat: $error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _close() async {
     final shift = _active;
     if (shift == null) return;
@@ -143,6 +169,11 @@ class _ShiftPageState extends ConsumerState<ShiftPage> {
                   const SizedBox(height: 8),
                   Text('Dibuka: ${DateTime.parse(shift['opened_at_utc'] as String).toLocal()}'),
                   const SizedBox(height: 18),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    OutlinedButton.icon(onPressed: _busy ? null : () => _recordMovement('cash_in'), icon: const Icon(Icons.add), label: const Text('Kas masuk')),
+                    OutlinedButton.icon(onPressed: _busy ? null : () => _recordMovement('cash_out'), icon: const Icon(Icons.remove), label: const Text('Kas keluar')),
+                  ]),
+                  const SizedBox(height: 12),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
                     onPressed: _busy ? null : _close,
@@ -155,4 +186,50 @@ class _ShiftPageState extends ConsumerState<ShiftPage> {
       ],
     );
   }
+}
+
+
+class _CashMovementInput {
+  const _CashMovementInput({required this.amountMinor, required this.reason});
+  final int amountMinor;
+  final String reason;
+}
+
+class _CashMovementDialog extends StatefulWidget {
+  const _CashMovementDialog({required this.currency, required this.isCashIn});
+  final String currency;
+  final bool isCashIn;
+
+  @override
+  State<_CashMovementDialog> createState() => _CashMovementDialogState();
+}
+
+class _CashMovementDialogState extends State<_CashMovementDialog> {
+  final _amount = TextEditingController();
+  final _reason = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() { _amount.dispose(); _reason.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.isCashIn ? 'Kas masuk' : 'Kas keluar'),
+    content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(controller: _amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'Nominal (${widget.currency})', errorText: _error)),
+      const SizedBox(height: 12),
+      TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Alasan')),
+    ])),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+      FilledButton(onPressed: () {
+        try {
+          final amount = parseMoneyToMinor(_amount.text, widget.currency);
+          if (amount <= 0) { setState(() => _error = 'Nominal harus lebih dari nol.'); return; }
+          if (_reason.text.trim().isEmpty) { setState(() => _error = 'Alasan wajib diisi.'); return; }
+          Navigator.pop(context, _CashMovementInput(amountMinor: amount, reason: _reason.text.trim()));
+        } catch (error) { setState(() => _error = error.toString()); }
+      }, child: const Text('Simpan')),
+    ],
+  );
 }
