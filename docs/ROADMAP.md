@@ -1,44 +1,53 @@
-# KaSheer Development Roadmap
+# KaSheer Delivery Roadmap
 
-## Phase 0 — Foundation (current)
-- [x] Confirm repository and establish a feature branch.
-- [x] Document product boundaries and architecture direction.
-- [ ] Create the cross-platform app workspace.
-- [ ] Add domain primitives and validation.
-- [ ] Add local persistence and migration framework.
-- [ ] Add automated checks and initial tests.
+Follow the approved Documentation v1.0 sequence. A milestone is complete only with automated tests, manual QA evidence, migration/rollback plan, documentation, and platform evidence.
 
-## Phase 1 — Single-device POS
-- Business onboarding and local workspace.
-- Product catalog and inventory movements.
-- Cart and checkout with cash payment.
-- Receipt history, refunds, and shift management.
-- Local backup and restore.
+## Phase 0 — Validation spikes
+- Flutter native shell.
+- Encrypted SQLite open/migrate/backup/restore.
+- LAN pairing and authenticated event exchange.
+- Customer-owned remote storage/relay feasibility.
+- Printer and barcode capability prototype.
+- Offline licensing feasibility.
+- Migration and recovery tests.
 
-## Phase 2 — Multi-device LAN
-- Device pairing and revocation.
-- LAN discovery and authenticated transport.
-- Sync journal, cursors, retry, and conflict review.
-- Offline/online status and sync diagnostics.
+## Phase 1 — Universal Core
+- Workspace and outlet setup.
+- Users, roles, permissions.
+- Catalog.
+- POS checkout and cash/manual payments.
+- Receipts and sales history.
+- Inventory movement ledger.
+- Cash drawer and shifts.
+- Expenses and basic finance.
+- Basic reports.
+- Local migrations and encrypted backup.
+Exit: single-device offline POS acceptance.
 
-## Phase 3 — Customer-owned remote sync
-- Backend adapter contract.
-- Initial reference adapter with documented deployment.
-- Workspace provisioning and connection test.
-- Multi-location synchronization and recovery tooling.
+## Phase 2 — Multi-device foundation
+- Device registry and pairing.
+- LAN synchronization.
+- Event outbox/inbox, retry, cursors.
+- Conflict center and diagnostics.
+- Remote provider adapter.
+Exit: LAN and remote test environments pass interoperability acceptance.
+
+## Phase 3 — Module platform
+- Module manifest and registry.
+- Template engine.
+- Module lifecycle and migrations.
+- Configuration engine.
+- Module-aware navigation and permissions.
+Exit: templates apply safely and modules can be disabled without deleting history.
 
 ## Phase 4 — Industry templates
-- Retail baseline.
-- Café/restaurant workflows.
-- Workshop/service workflows.
-- Pharmacy workflows only after jurisdiction-specific compliance review.
+Retail, café/restaurant, workshop, pharmacy, then remaining catalog. Regulated workflows remain gated by jurisdiction-specific review.
 
-## Phase 5 — Enterprise hardening
-- Advanced permissions and audit exports.
-- Performance and reliability testing.
-- Backup encryption and recovery drills.
-- Accessibility, localization, and operational documentation.
-- Native desktop packaging evaluation.
+## Phase 5 — Commercial capabilities
+Subscription/lifetime entitlements, add-on catalog, offline license validation, payment provider integration. Expiration must never block customer access to their data.
+
+## Phase 6 — Enterprise expansion
+Multi-outlet administration, consolidated reporting with sync freshness, advanced permissions/policies, customer-operated relay, integrations, and advanced exports.
 
 ## Delivery rule
-A phase is complete only when acceptance criteria, automated tests, manual QA checklist, and documentation are complete. A scaffold or placeholder screen is not a completed feature.
+No phase may be marked complete based only on scaffolding or a placeholder screen. Do not claim platform support without a successful platform build and acceptance test.
