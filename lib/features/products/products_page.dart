@@ -42,6 +42,30 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
     }
   }
 
+
+  Future<void> _adjustStock(Map<String, Object?> product) async {
+    final adjustment = await showDialog<_StockAdjustment>(
+      context: context,
+      builder: (_) => const _StockAdjustmentDialog(),
+    );
+    if (adjustment == null) return;
+    try {
+      await ref.read(localDatabaseProvider).adjustStock(
+        movementId: const Uuid().v4(),
+        businessId: widget.businessId,
+        outletId: widget.outletId,
+        productId: product['id'] as String,
+        quantityDelta: adjustment.quantityDelta,
+        reason: adjustment.reason,
+        eventId: const Uuid().v4(),
+      );
+      await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Stok berhasil disesuaikan.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Penyesuaian stok gagal: $error')));
+    }
+  }
+
   Future<void> _addProduct() async {
     final form = await showDialog<_ProductInput>(
       context: context,
@@ -93,7 +117,10 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                 leading: CircleAvatar(child: Text((product['name'] as String).isEmpty ? '?' : (product['name'] as String)[0].toUpperCase())),
                 title: Text(product['name'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text('SKU: ${product['sku']} · Stok: ${product['stock']}'),
-                trailing: Text(formatMoney(product['price_minor'] as int, widget.currency), style: const TextStyle(fontWeight: FontWeight.bold)),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(formatMoney(product['price_minor'] as int, widget.currency), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  IconButton(tooltip: 'Sesuaikan stok', onPressed: () => _adjustStock(product), icon: const Icon(Icons.tune)),
+                ]),
               ),
             )),
           ],
@@ -164,6 +191,52 @@ class _ProductDialogState extends State<_ProductDialog> {
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
       FilledButton(onPressed: _submit, child: const Text('Simpan')),
+    ],
+  );
+}
+
+
+class _StockAdjustment {
+  const _StockAdjustment({required this.quantityDelta, required this.reason});
+  final int quantityDelta;
+  final String reason;
+}
+
+class _StockAdjustmentDialog extends StatefulWidget {
+  const _StockAdjustmentDialog();
+
+  @override
+  State<_StockAdjustmentDialog> createState() => _StockAdjustmentDialogState();
+}
+
+class _StockAdjustmentDialogState extends State<_StockAdjustmentDialog> {
+  final _quantity = TextEditingController();
+  final _reason = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _quantity.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Penyesuaian stok'),
+    content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(controller: _quantity, keyboardType: const TextInputType.numberWithOptions(signed: true), decoration: InputDecoration(labelText: 'Perubahan jumlah', hintText: 'Contoh: 5 atau -2', errorText: _error)),
+      const SizedBox(height: 12),
+      TextField(controller: _reason, maxLines: 2, decoration: const InputDecoration(labelText: 'Alasan penyesuaian')),
+    ])),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+      FilledButton(onPressed: () {
+        final quantity = int.tryParse(_quantity.text.trim());
+        if (quantity == null || quantity == 0) { setState(() => _error = 'Masukkan bilangan bulat selain nol.'); return; }
+        if (_reason.text.trim().isEmpty) { setState(() => _error = 'Alasan wajib diisi.'); return; }
+        Navigator.pop(context, _StockAdjustment(quantityDelta: quantity, reason: _reason.text.trim()));
+      }, child: const Text('Simpan')),
     ],
   );
 }
