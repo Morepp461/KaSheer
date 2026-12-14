@@ -108,7 +108,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       SalesPage(businessId: _businessId!, currency: _currency!),
       ShiftPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       FinancePage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
-      const SettingsPage(),
+      SettingsPage(businessId: _businessId!),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
     return Scaffold(
