@@ -662,7 +662,7 @@ class LocalDatabase {
     required bool restockItems,
     required String eventId,
   }) async {
-    if (reason.trim().isEmpty || !{'cash', 'bank_transfer'}.contains(refundMethod)) {
+    if (reason.trim().isEmpty || !{'cash', 'bank_transfer', 'card', 'other'}.contains(refundMethod)) {
       throw ArgumentError('Alasan dan metode refund tidak valid.');
     }
     final now = DateTime.now().toUtc().toIso8601String();
