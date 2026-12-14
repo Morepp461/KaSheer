@@ -13,6 +13,7 @@ import '../finance/finance_page.dart';
 import '../contacts/contacts_page.dart';
 import '../more/more_page.dart';
 import '../sync/sync_page.dart';
+import '../reports/reports_page.dart';
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -117,6 +118,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       SettingsPage(businessId: _businessId!),
       SyncPage(businessId: _businessId!),
       MorePage(onNavigate: (index) => setState(() => _index = index)),
+      ReportsPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
     return Scaffold(
@@ -147,6 +149,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                 NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Pengaturan')),
                 NavigationRailDestination(icon: Icon(Icons.sync), selectedIcon: Icon(Icons.sync), label: Text('Sinkronisasi')),
                 NavigationRailDestination(icon: Icon(Icons.more_horiz), selectedIcon: Icon(Icons.more_horiz), label: Text('Lainnya')),
+                NavigationRailDestination(icon: Icon(Icons.assessment_outlined), selectedIcon: Icon(Icons.assessment), label: Text('Laporan')),
               ],
             ),
           Expanded(child: IndexedStack(index: _index, children: pages)),
