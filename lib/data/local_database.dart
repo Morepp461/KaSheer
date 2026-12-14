@@ -156,9 +156,15 @@ class LocalDatabase {
       if (existing.length >= 40) return existing;
       throw StateError('The stored database key is invalid. Restore a verified backup; a new key will not be generated over existing data.');
     }
-    final databaseFile = File(databasePath);
-    if (await databaseFile.exists() && await databaseFile.length() > 0) {
-      throw StateError('The database key is missing from secure storage. Restore a verified backup; refusing to replace the key and lose access to local data.');
+    final databaseFiles = [
+      File(databasePath),
+      File('$databasePath-wal'),
+      File('$databasePath-shm'),
+    ];
+    for (final file in databaseFiles) {
+      if (await file.exists() && await file.length() > 0) {
+        throw StateError('The database key is missing from secure storage. Restore a verified backup; refusing to replace the key and lose access to local data.');
+      }
     }
     final random = Random.secure();
     final bytes = List<int>.generate(32, (_) => random.nextInt(256));
