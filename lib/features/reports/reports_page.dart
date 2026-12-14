@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/money.dart';
 import '../../data/local_database.dart';
+import 'report_csv_exporter.dart';
 
 class ReportsPage extends ConsumerStatefulWidget {
   const ReportsPage({
@@ -68,6 +73,35 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     }
   }
 
+  Future<void> _shareCsv() async {
+    try {
+      final csv = ReportCsvExporter.build(
+        businessId: widget.businessId,
+        currency: widget.currency,
+        sales: _sales,
+        payments: _payments,
+        stock: _stock,
+        movements: _movements,
+        exportedAtUtc: DateTime.now().toUtc(),
+      );
+      final directory = await getTemporaryDirectory();
+      final timestamp = DateTime.now().toUtc().toIso8601String().replaceAll(':', '-');
+      final file = File('${directory.path}/kasheer-report-$timestamp.csv');
+      await file.writeAsString(csv, flush: true);
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile(file.path, mimeType: 'text/csv')],
+        title: 'Ekspor laporan KaSheer',
+        text: 'Laporan ini berisi data lokal perangkat saat diekspor.',
+      ));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ekspor laporan gagal: $error')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final gross = (_sales['grossSales'] as int?) ?? 0;
@@ -80,11 +114,22 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
         children: [
-          Text(
-            'Laporan bisnis',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Laporan bisnis',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                 ),
+              ),
+              IconButton(
+                tooltip: 'Ekspor CSV',
+                onPressed: _loading || _error != null ? null : _shareCsv,
+                icon: const Icon(Icons.file_download_outlined),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           const Text('Ringkasan penjualan, pembayaran, dan persediaan.'),
