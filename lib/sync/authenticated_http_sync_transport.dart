@@ -36,7 +36,7 @@ class AuthenticatedHttpSyncTransport implements SyncTransport {
   final Map<String, int> _seenResponseNonces = {};
 
   @override
-  String get transportId => 'https:' + _endpoint.host + ':' + _endpoint.port.toString();
+  String get transportId => 'https://${_endpoint.host}:${_endpoint.port}${_endpoint.path}';
 
   @override
   Future<SyncPushResult> push(List<SyncEnvelope> events) async {
