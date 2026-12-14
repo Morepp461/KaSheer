@@ -43,18 +43,18 @@ class _PosPageState extends ConsumerState<PosPage> {
 
   Future<void> _checkout() async {
     if (_cart.isEmpty || _saving) return;
-    final received = await showDialog<int>(
+    final payment = await showDialog<_PaymentDetails>(
       context: context,
-      builder: (_) => _CashDialog(total: _total, currency: widget.currency),
+      builder: (_) => _PaymentDialog(total: _total, currency: widget.currency),
     );
-    if (received == null) return;
+    if (payment == null) return;
     setState(() => _saving = true);
     final completedTotal = _total;
     final saleId = const Uuid().v4();
     final now = DateTime.now();
     final receipt = 'KS-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
     try {
-      await ref.read(localDatabaseProvider).completeCashSale(
+      await ref.read(localDatabaseProvider).completeSale(
         saleId: saleId,
         receiptNumber: receipt,
         paymentId: const Uuid().v4(),
@@ -66,7 +66,8 @@ class _PosPageState extends ConsumerState<PosPage> {
           'productId': entry.key,
           'quantity': entry.value,
         }).toList(),
-        cashReceivedMinor: received,
+        paymentMethod: payment.method,
+        cashReceivedMinor: payment.cashReceivedMinor,
       );
       if (!mounted) return;
       setState(_cart.clear);
@@ -81,8 +82,11 @@ class _PosPageState extends ConsumerState<PosPage> {
             Text('No. struk: $receipt'),
             const SizedBox(height: 8),
             Text('Total: ${formatMoney(completedTotal, widget.currency)}'),
-            Text('Tunai diterima: ${formatMoney(received, widget.currency)}'),
-            Text('Kembalian: ${formatMoney(received - completedTotal, widget.currency)}'),
+            Text('Metode pembayaran: ${_paymentLabel(payment.method)}'),
+            if (payment.method == 'cash') ...[
+              Text('Tunai diterima: ${formatMoney(payment.cashReceivedMinor, widget.currency)}'),
+              Text('Kembalian: ${formatMoney(payment.cashReceivedMinor - completedTotal, widget.currency)}'),
+            ],
             const SizedBox(height: 8),
             const Text('Transaksi tersimpan di perangkat ini. Sinkronisasi akan dikirim saat jalur sync tersedia.'),
           ]),
@@ -226,46 +230,132 @@ class _CartPanel extends StatelessWidget {
         SizedBox(width: double.infinity, child: FilledButton.icon(
           onPressed: cart.isEmpty || saving ? null : onCheckout,
           icon: saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.payments_outlined),
-          label: Text(saving ? 'Menyimpan...' : 'Bayar tunai'),
+          label: Text(saving ? 'Menyimpan...' : 'Bayar'),
         )),
       ]),
     ));
   }
 }
 
-class _CashDialog extends StatefulWidget {
-  const _CashDialog({required this.total, required this.currency});
+class _PaymentDetails {
+  const _PaymentDetails({
+    required this.method,
+    required this.cashReceivedMinor,
+  });
+
+  final String method;
+  final int cashReceivedMinor;
+}
+
+class _PaymentDialog extends StatefulWidget {
+  const _PaymentDialog({required this.total, required this.currency});
+
   final int total;
   final String currency;
 
   @override
-  State<_CashDialog> createState() => _CashDialogState();
+  State<_PaymentDialog> createState() => _PaymentDialogState();
 }
 
-class _CashDialogState extends State<_CashDialog> {
+class _PaymentDialogState extends State<_PaymentDialog> {
   final _controller = TextEditingController();
+  String _method = 'cash';
   String? _error;
 
   @override
-  void dispose() { _controller.dispose(); super.dispose(); }
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Pembayaran tunai'),
-    content: SizedBox(width: 360, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Total: ${formatMoney(widget.total, widget.currency)}', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 16),
-      TextField(controller: _controller, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'Uang diterima (${widget.currency})', errorText: _error)),
-    ])),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-      FilledButton(onPressed: () {
-        try {
-          final amount = parseMoneyToMinor(_controller.text, widget.currency);
-          if (amount < widget.total) { setState(() => _error = 'Uang diterima kurang.'); return; }
-          Navigator.pop(context, amount);
-        } catch (error) { setState(() => _error = error.toString()); }
-      }, child: const Text('Konfirmasi')),
-    ],
-  );
+        title: const Text('Pembayaran'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Total: ${formatMoney(widget.total, widget.currency)}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: _method,
+                decoration: const InputDecoration(labelText: 'Metode pembayaran'),
+                items: const [
+                  DropdownMenuItem(value: 'cash', child: Text('Tunai')),
+                  DropdownMenuItem(value: 'bank_transfer', child: Text('Transfer bank')),
+                  DropdownMenuItem(value: 'card', child: Text('Kartu')),
+                  DropdownMenuItem(value: 'other', child: Text('Lainnya')),
+                ],
+                onChanged: (value) => setState(() {
+                  _method = value ?? 'cash';
+                  _error = null;
+                }),
+              ),
+              if (_method == 'cash') ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _controller,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: 'Uang diterima (${widget.currency})',
+                    errorText: _error,
+                  ),
+                ),
+              ] else ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Pembayaran manual akan dicatat sebesar total transaksi. Pastikan pembayaran telah diterima di luar aplikasi.',
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (_method != 'cash') {
+                Navigator.pop(
+                  context,
+                  _PaymentDetails(method: _method, cashReceivedMinor: 0),
+                );
+                return;
+              }
+              try {
+                final amount = parseMoneyToMinor(
+                  _controller.text,
+                  widget.currency,
+                );
+                if (amount < widget.total) {
+                  setState(() => _error = 'Uang diterima kurang.');
+                  return;
+                }
+                Navigator.pop(
+                  context,
+                  _PaymentDetails(method: _method, cashReceivedMinor: amount),
+                );
+              } catch (error) {
+                setState(() => _error = error.toString());
+              }
+            },
+            child: const Text('Konfirmasi'),
+          ),
+        ],
+      );
 }
+
+String _paymentLabel(String method) => switch (method) {
+      'cash' => 'Tunai',
+      'bank_transfer' => 'Transfer bank',
+      'card' => 'Kartu',
+      _ => 'Lainnya',
+    };
