@@ -34,6 +34,10 @@ class _FakeDatabase extends LocalDatabase {
   }
 
   @override
+  Future<Map<String, int>> applyPendingSyncEvents({required String businessId, int limit = 100}) async =>
+      {'applied': 0, 'conflict': 0};
+
+  @override
   Future<Map<String, int>> getSyncInboxSummary(String businessId) async =>
       {'received': storedIncoming, 'applied': 0, 'conflict': 0, 'quarantined': 0};
 
