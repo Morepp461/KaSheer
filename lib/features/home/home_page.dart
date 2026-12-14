@@ -7,6 +7,7 @@ import '../pos/pos_page.dart';
 import '../products/products_page.dart';
 import '../sales/sales_page.dart';
 import '../settings/settings_page.dart';
+import '../shifts/shift_page.dart';
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -104,6 +105,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       ProductsPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       PosPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       SalesPage(businessId: _businessId!, currency: _currency!),
+      ShiftPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       const SettingsPage(),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
@@ -129,6 +131,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                 NavigationRailDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: Text('Produk')),
                 NavigationRailDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: Text('Kasir')),
                 NavigationRailDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: Text('Penjualan')),
+                NavigationRailDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: Text('Shift')),
                 NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Pengaturan')),
               ],
             ),
@@ -143,6 +146,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'Produk'),
           NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), label: 'Kasir'),
           NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Penjualan'),
+          NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), label: 'Shift'),
           NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Pengaturan'),
         ],
       ),
