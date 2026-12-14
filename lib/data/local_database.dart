@@ -552,6 +552,44 @@ class LocalDatabase {
           if (current.isEmpty || current.first['status'] != 'received') return;
 
           switch (eventType) {
+            case 'ModuleConfigurationChanged':
+              final moduleId = stringValue('moduleId');
+              final enabled = payload['enabled'];
+              if (enabled is! bool) throw StateError('Module enabled flag is invalid.');
+              final moduleRows = await txn.rawQuery(
+                'SELECT m.dependencies_json FROM module_catalog m JOIN workspace_modules w ON w.module_id = m.id WHERE w.business_id = ? AND m.id = ?',
+                [businessId, moduleId],
+              );
+              if (moduleRows.isEmpty) throw StateError('Incoming module is not available in this app version.');
+              final modules = await txn.rawQuery(
+                'SELECT m.id, m.display_name, m.dependencies_json, w.enabled FROM module_catalog m JOIN workspace_modules w ON w.module_id = m.id WHERE w.business_id = ?',
+                [businessId],
+              );
+              final byId = {for (final row in modules) row['id'] as String: row};
+              if (enabled) {
+                final dependencies = (jsonDecode(moduleRows.first['dependencies_json'] as String) as List<dynamic>).cast<String>();
+                for (final dependency in dependencies) {
+                  if (byId[dependency] == null || byId[dependency]!['enabled'] != 1) {
+                    throw StateError('Module dependency is not enabled: $dependency.');
+                  }
+                }
+              } else {
+                for (final module in modules) {
+                  if (module['enabled'] != 1) continue;
+                  final dependencies = (jsonDecode(module['dependencies_json'] as String) as List<dynamic>).cast<String>();
+                  if (dependencies.contains(moduleId)) {
+                    throw StateError('Module is still required by ${module['display_name']}.');
+                  }
+                }
+              }
+              await txn.update(
+                'workspace_modules',
+                {'enabled': enabled ? 1 : 0, 'enabled_at_utc': enabled ? occurredAt : null},
+                where: 'business_id = ? AND module_id = ?',
+                whereArgs: [businessId, moduleId],
+              );
+              break;
+
             case 'ProductCreated':
               final productId = stringValue('productId');
               final outletId = stringValue('outletId');
