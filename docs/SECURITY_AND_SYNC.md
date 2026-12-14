@@ -16,7 +16,7 @@
 
 Every local mutation must write business data and an outbox event in the same database transaction. Events carry stable IDs, business/aggregate identity, aggregate version, event type, schema version, origin device, origin sequence, UTC timestamp, payload hash, and the minimum required payload.
 
-The app now includes an HTTPS transport adapter. It is transport-only: it does not make a cloud provider mandatory, and it does not replace the local operational database. A customer-operated relay or LAN peer must implement this contract before the adapter can exchange events.
+The app currently implements outbound event delivery through a transport-neutral coordinator and an authenticated HTTPS client. The HTTPS adapter includes push and pull request methods, but the current workspace sync flow only sends the local outbox. There is no production-ready relay or inbound event application path in this build.
 
 ### Endpoints
 
@@ -53,7 +53,7 @@ The client verifies the response HMAC and rejects unsigned or invalid responses.
 
 Delivery states: pending, sending, acknowledged, retry_wait, quarantined. Repeated delivery must not repeat business effects. Relay storage must enforce a unique event ID per business and preserve origin sequence order. A receiver must durably record an inbox event before acknowledging it. An event is acknowledged as applied only after its business effects and inbox status are committed atomically.
 
-The current app has outbox hash verification, retry backoff, acknowledgement, and quarantine handling. It can pull batches, verify event payload hashes, validate that the origin device is active for the business, durably store incoming envelopes, and advance a per-business/per-transport cursor only after inbox storage succeeds. It applies supported product, inventory, customer, supplier, shift, cash movement, sale, expense, and refund events transactionally. Unsupported or inconsistent events are retained as conflicts. The app provides secure-storage configuration for relay credentials, a local trusted-device allowlist, and a conflict retry action. The allowlist is not cryptographic pairing. Per-event device signatures, end-to-end payload encryption, public-key exchange/revocation, full domain-specific conflict resolution, and a relay implementation are not implemented yet.
+The current app has outbound outbox hash verification, retry backoff, acknowledgement, and quarantine handling. The inbound inbox, cursor persistence, device pairing, event-level signatures, payload encryption, and relay implementation are not part of the current working sync flow.
 
 ## Conflict handling
 
@@ -65,6 +65,6 @@ Backups must include schema/module metadata, be encrypted, integrity-checked, an
 
 ## Current implementation boundary
 
-Implemented: encrypted local database setup, local outbox writes, outbox retry/hash checks, signed HTTPS transport client, secure relay credential storage, bidirectional pull/push orchestration, durable incoming event storage, and cursor persistence.
+Implemented: encrypted local database setup, local outbox writes, outbox retry/hash checks, and an authenticated HTTPS transport client.
 
-Not implemented: customer-operated relay server, cryptographic device-key pairing/revocation, per-event device signatures, end-to-end payload encryption independent of TLS, full peer conflict resolution, and production security certification. The local trusted-device list is an allowlist only, not cryptographic pairing. HMAC protects the HTTP transport but does not replace per-event signatures or payload encryption required by Documentation v1.0. This document is a protocol contract, not a claim that synchronization is production-ready.
+Not implemented: customer-operated relay server, end-to-end pull/inbox application, workspace bootstrap, LAN discovery, cryptographic device-key pairing/revocation, per-event device signatures, end-to-end payload encryption independent of TLS, full peer conflict resolution, and production security certification. HMAC protects the HTTP transport but does not replace per-event signatures or payload encryption required by Documentation v1.0. This document is a protocol contract, not a claim that synchronization is production-ready.
