@@ -359,26 +359,32 @@ class LocalDatabase {
 
   Future<Map<String, Object?>> getSalesPaymentReport(String businessId) async {
     final sales = await database.rawQuery(
-      'SELECT COUNT(*) AS count, COALESCE(SUM(total_minor), 0) AS gross '
-      'FROM sales WHERE business_id = ?',
+      '''SELECT COUNT(*) AS count, COALESCE(SUM(total_minor), 0) AS gross
+      FROM sales
+      WHERE business_id = ? AND status IN ('completed', 'refunded')''',
       [businessId],
     );
     final refunds = await database.rawQuery(
-      'SELECT COALESCE(SUM(r.amount_minor), 0) AS total '
-      'FROM refunds r JOIN sales s ON s.id = r.sale_id WHERE s.business_id = ? AND r.status = 'completed' AND s.status IN ('completed', 'refunded')',
+      '''SELECT COALESCE(SUM(r.amount_minor), 0) AS total
+      FROM refunds r
+      JOIN sales s ON s.id = r.sale_id
+      WHERE s.business_id = ? AND r.status = 'completed'
+        AND s.status IN ('completed', 'refunded')''',
       [businessId],
     );
     final payments = await database.rawQuery(
       '''SELECT method, SUM(amount_minor) AS amount FROM (
         SELECT p.method AS method, p.amount_minor AS amount_minor
         FROM payments p JOIN sales s ON s.id = p.sale_id
-        WHERE s.business_id = ? AND s.status IN ('completed', 'refunded') AND p.status = 'completed'
+        WHERE s.business_id = ? AND s.status IN ('completed', 'refunded')
+          AND p.status = 'completed'
         UNION ALL
         SELECT rp.method AS method, -rp.amount_minor AS amount_minor
         FROM refund_payments rp
         JOIN refunds r ON r.id = rp.refund_id
         JOIN sales s ON s.id = r.sale_id
-        WHERE s.business_id = ? AND rp.status = 'completed'
+        WHERE s.business_id = ? AND r.status = 'completed'
+          AND rp.status = 'completed'
       ) GROUP BY method ORDER BY method''',
       [businessId, businessId],
     );
