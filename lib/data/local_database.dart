@@ -1477,7 +1477,6 @@ class LocalDatabase {
       validationDb = await databaseFactoryFfi.openDatabase(
         tempPath,
         options: OpenDatabaseOptions(
-          version: _schemaVersion,
           onConfigure: (db) async {
             await db.execute("PRAGMA key = '$escapedKey'");
             await db.execute('PRAGMA foreign_keys = ON');
