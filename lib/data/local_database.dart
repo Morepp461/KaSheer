@@ -146,6 +146,11 @@ class LocalDatabase {
       variance_minor INTEGER, status TEXT NOT NULL, opened_at_utc TEXT NOT NULL,
       closed_at_utc TEXT
     )""",
+    """CREATE TABLE cash_movements (
+      id TEXT PRIMARY KEY, shift_id TEXT NOT NULL REFERENCES shifts(id),
+      movement_type TEXT NOT NULL, amount_minor INTEGER NOT NULL,
+      reason TEXT, created_at_utc TEXT NOT NULL
+    )""",
     """CREATE TABLE customers (
       id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
       name TEXT NOT NULL, phone TEXT, email TEXT, notes TEXT, created_at_utc TEXT NOT NULL
@@ -264,6 +269,9 @@ class LocalDatabase {
     final now = DateTime.now().toUtc().toIso8601String();
 
     await database.transaction((txn) async {
+      final activeShifts = await txn.query('shifts', where: 'business_id = ? AND outlet_id = ? AND status = ?', whereArgs: [businessId, outletId, 'open'], limit: 1);
+      if (activeShifts.isEmpty) throw StateError('Buka shift kasir sebelum menyelesaikan transaksi.');
+      final shiftId = activeShifts.first['id'] as String;
       var subtotal = 0;
       final prepared = <Map<String, Object>>[];
       for (final cartLine in cartLines) {
@@ -331,6 +339,10 @@ class LocalDatabase {
         }
       }
 
+      await txn.insert('cash_movements', {
+        'id': '$saleId-cash', 'shift_id': shiftId, 'movement_type': 'cash_sale',
+        'amount_minor': subtotal, 'reason': 'Penjualan $receiptNumber', 'created_at_utc': now,
+      });
       await txn.insert('payments', {
         'id': paymentId, 'sale_id': saleId, 'method': 'cash',
         'amount_minor': subtotal, 'currency_code': currencyCode,
@@ -438,6 +450,95 @@ class LocalDatabase {
     } finally {
       if (await tempFile.exists()) await tempFile.delete();
     }
+  }
+
+
+  Future<Map<String, Object?>?> getActiveShift(String businessId, String outletId) async {
+    final rows = await database.query(
+      'shifts',
+      where: 'business_id = ? AND outlet_id = ? AND status = ?',
+      whereArgs: [businessId, outletId, 'open'],
+      orderBy: 'opened_at_utc DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<void> openShift({
+    required String shiftId,
+    required String businessId,
+    required String outletId,
+    required int openingFloatMinor,
+  }) async {
+    if (openingFloatMinor < 0) throw ArgumentError('Modal awal tidak boleh negatif.');
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      final existing = await txn.query(
+        'shifts',
+        where: 'business_id = ? AND outlet_id = ? AND status = ?',
+        whereArgs: [businessId, outletId, 'open'],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) throw StateError('Masih ada shift yang terbuka.');
+      await txn.insert('shifts', {
+        'id': shiftId, 'business_id': businessId, 'outlet_id': outletId,
+        'opening_float_minor': openingFloatMinor, 'status': 'open',
+        'opened_at_utc': now,
+      });
+      await txn.insert('cash_movements', {
+        'id': '$shiftId-opening', 'shift_id': shiftId,
+        'movement_type': 'opening_float', 'amount_minor': openingFloatMinor,
+        'reason': 'Modal awal shift', 'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '$shiftId-audit-open', 'business_id': businessId,
+        'action': 'shift.opened', 'entity_type': 'shift', 'entity_id': shiftId,
+        'metadata_json': jsonEncode({'openingFloatMinor': openingFloatMinor}),
+        'occurred_at_utc': now,
+      });
+    });
+  }
+
+  Future<Map<String, int>> closeShift({
+    required String shiftId,
+    required String businessId,
+    required int closingCountMinor,
+  }) async {
+    if (closingCountMinor < 0) throw ArgumentError('Uang kas terhitung tidak boleh negatif.');
+    final now = DateTime.now().toUtc().toIso8601String();
+    return database.transaction((txn) async {
+      final shifts = await txn.query('shifts',
+          where: 'id = ? AND business_id = ? AND status = ?',
+          whereArgs: [shiftId, businessId, 'open'], limit: 1);
+      if (shifts.isEmpty) throw StateError('Shift tidak ditemukan atau sudah ditutup.');
+      final movementRows = await txn.rawQuery(
+        "SELECT COALESCE(SUM(amount_minor), 0) AS expected FROM cash_movements WHERE shift_id = ? AND movement_type IN ('opening_float','cash_sale','cash_in','cash_out')",
+        [shiftId],
+      );
+      final expected = (movementRows.first['expected'] as int?) ?? 0;
+      final variance = closingCountMinor - expected;
+      await txn.update('shifts', {
+        'closing_count_minor': closingCountMinor,
+        'variance_minor': variance,
+        'status': 'closed',
+        'closed_at_utc': now,
+      }, where: 'id = ?', whereArgs: [shiftId]);
+      await txn.insert('cash_movements', {
+        'id': '$shiftId-closing', 'shift_id': shiftId,
+        'movement_type': 'closing_count', 'amount_minor': closingCountMinor,
+        'reason': 'Hitung kas saat penutupan', 'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '$shiftId-audit-close', 'business_id': businessId,
+        'action': 'shift.closed', 'entity_type': 'shift', 'entity_id': shiftId,
+        'metadata_json': jsonEncode({
+          'expectedMinor': expected, 'closingCountMinor': closingCountMinor,
+          'varianceMinor': variance,
+        }),
+        'occurred_at_utc': now,
+      });
+      return {'expected': expected, 'counted': closingCountMinor, 'variance': variance};
+    });
   }
 
   Future<void> close() async {
