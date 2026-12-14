@@ -424,6 +424,12 @@ class LocalDatabase {
         if (pairedDevice.isEmpty) {
           throw StateError('Incoming event came from an unpaired or revoked device.');
         }
+        await txn.update(
+          'devices',
+          {'last_seen_at_utc': now},
+          where: 'business_id = ? AND device_id = ? AND status = ?',
+          whereArgs: [businessId, originDeviceId, 'active'],
+        );
         final existing = await txn.query(
           'sync_inbox', columns: ['event_id'],
           where: 'event_id = ?', whereArgs: [eventId], limit: 1,
