@@ -268,7 +268,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Privasi dan data', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             SizedBox(height: 8),
-            Text('Database operasional disimpan di perangkat. KaSheer tidak mengirim data transaksi ke server pengembang. Fitur sinkronisasi belum diaktifkan pada build ini.'),
+            Text('Database operasional disimpan di perangkat. KaSheer tidak mengirim data transaksi ke server pengembang. Sinkronisasi multi-perangkat belum siap digunakan; build ini baru memiliki antrean event keluar dan adapter HTTPS, belum memiliki pairing dan penerapan event masuk.'),
           ]),
         )),
       ],
