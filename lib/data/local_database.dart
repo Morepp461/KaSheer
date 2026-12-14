@@ -1269,11 +1269,22 @@ class LocalDatabase {
         'movement_type': 'opening_float', 'amount_minor': openingFloatMinor,
         'reason': 'Modal awal shift', 'created_at_utc': now,
       });
+      final payload = jsonEncode({
+        'shiftId': shiftId, 'outletId': outletId,
+        'openingFloatMinor': openingFloatMinor, 'openedAtUtc': now,
+      });
+      await txn.insert('sync_outbox', {
+        'event_id': const Uuid().v4(), 'business_id': businessId,
+        'aggregate_type': 'cash_shift', 'aggregate_id': shiftId,
+        'event_type': 'ShiftOpened', 'schema_version': 1,
+        'payload_json': payload,
+        'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending', 'created_at_utc': now,
+      });
       await txn.insert('audit_logs', {
         'id': '$shiftId-audit-open', 'business_id': businessId,
         'action': 'shift.opened', 'entity_type': 'shift', 'entity_id': shiftId,
-        'metadata_json': jsonEncode({'openingFloatMinor': openingFloatMinor}),
-        'occurred_at_utc': now,
+        'metadata_json': payload, 'occurred_at_utc': now,
       });
     });
   }
@@ -1307,14 +1318,25 @@ class LocalDatabase {
         'movement_type': 'closing_count', 'amount_minor': closingCountMinor,
         'reason': 'Hitung kas saat penutupan', 'created_at_utc': now,
       });
+      final payload = jsonEncode({
+        'shiftId': shiftId,
+        'expectedMinor': expected,
+        'closingCountMinor': closingCountMinor,
+        'varianceMinor': variance,
+        'closedAtUtc': now,
+      });
+      await txn.insert('sync_outbox', {
+        'event_id': const Uuid().v4(), 'business_id': businessId,
+        'aggregate_type': 'cash_shift', 'aggregate_id': shiftId,
+        'event_type': 'ShiftClosed', 'schema_version': 1,
+        'payload_json': payload,
+        'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending', 'created_at_utc': now,
+      });
       await txn.insert('audit_logs', {
         'id': '$shiftId-audit-close', 'business_id': businessId,
         'action': 'shift.closed', 'entity_type': 'shift', 'entity_id': shiftId,
-        'metadata_json': jsonEncode({
-          'expectedMinor': expected, 'closingCountMinor': closingCountMinor,
-          'varianceMinor': variance,
-        }),
-        'occurred_at_utc': now,
+        'metadata_json': payload, 'occurred_at_utc': now,
       });
       return {'expected': expected, 'counted': closingCountMinor, 'variance': variance};
     });
