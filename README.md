@@ -16,7 +16,16 @@ The application is being rebuilt on Flutter to match the approved specification.
 - SQLite via sqflite_common_ffi with SQLCipher build selection
 - Secure database key storage via platform secure storage
 
-Commands: flutter pub get, dart format ., flutter analyze, flutter test, flutter run.
+First-time setup (generates the native runner folders):
+
+```sh
+flutter create --platforms=android,ios,windows,macos,linux --project-name kasheer --org com.kasheer .
+flutter pub get
+dart format .
+flutter analyze
+flutter test
+flutter run
+```
 
 ## Important
 This repository is under active development and is not yet a production-certified POS. Do not use it to record real business transactions until release gates, backup/restore, security, migration, and platform tests are complete.
