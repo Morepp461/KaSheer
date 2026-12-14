@@ -9,6 +9,7 @@ import '../sales/sales_page.dart';
 import '../settings/settings_page.dart';
 import '../shifts/shift_page.dart';
 import '../finance/finance_page.dart';
+import '../contacts/contacts_page.dart';
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -108,6 +109,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       SalesPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       ShiftPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
       FinancePage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
+      ContactsPage(businessId: _businessId!),
       SettingsPage(businessId: _businessId!),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
@@ -135,6 +137,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                 NavigationRailDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: Text('Penjualan')),
                 NavigationRailDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: Text('Shift')),
                 NavigationRailDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: Text('Keuangan')),
+                NavigationRailDestination(icon: Icon(Icons.contacts_outlined), selectedIcon: Icon(Icons.contacts), label: Text('Kontak')),
                 NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: Text('Pengaturan')),
               ],
             ),
@@ -151,6 +154,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Penjualan'),
           NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), label: 'Shift'),
           NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Keuangan'),
+          NavigationDestination(icon: Icon(Icons.contacts_outlined), label: 'Kontak'),
           NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Pengaturan'),
         ],
       ),
