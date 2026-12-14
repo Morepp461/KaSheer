@@ -133,7 +133,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           .read(localDatabaseProvider)
           .importBusinessDataJson(content);
       if (!mounted) return;
-      onWorkspaceImported?.call(importedBusinessId);
+      widget.onWorkspaceImported?.call(importedBusinessId);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Workspace berhasil diimpor. Pilih workspace melalui judul aplikasi.'),
