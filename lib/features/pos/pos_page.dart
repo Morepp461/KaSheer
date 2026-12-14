@@ -49,6 +49,7 @@ class _PosPageState extends ConsumerState<PosPage> {
     );
     if (received == null) return;
     setState(() => _saving = true);
+    final completedTotal = _total;
     final saleId = const Uuid().v4();
     final now = DateTime.now();
     final receipt = 'KS-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
@@ -79,7 +80,9 @@ class _PosPageState extends ConsumerState<PosPage> {
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('No. struk: $receipt'),
             const SizedBox(height: 8),
-            Text('Total: ${formatMoney(_totalForReceipt(received), widget.currency)}'),
+            Text('Total: ${formatMoney(completedTotal, widget.currency)}'),
+            Text('Tunai diterima: ${formatMoney(received, widget.currency)}'),
+            Text('Kembalian: ${formatMoney(received - completedTotal, widget.currency)}'),
             const SizedBox(height: 8),
             const Text('Transaksi tersimpan di perangkat ini. Sinkronisasi akan dikirim saat jalur sync tersedia.'),
           ]),
@@ -93,7 +96,6 @@ class _PosPageState extends ConsumerState<PosPage> {
     }
   }
 
-  int _totalForReceipt(int received) => received;
 
   @override
   Widget build(BuildContext context) {
