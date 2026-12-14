@@ -22,6 +22,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   Map<String, int> _inboxSummary = {};
   List<Map<String, Object?>> _events = [];
   List<Map<String, Object?>> _incomingEvents = [];
+  List<Map<String, Object?>> _conflicts = [];
   bool _loading = true;
   bool _saving = false;
   bool _syncing = false;
@@ -48,15 +49,18 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       db.listSyncEvents(widget.businessId),
       db.getSyncInboxSummary(widget.businessId),
       db.listIncomingSyncEvents(businessId: widget.businessId),
+      db.listSyncConflicts(widget.businessId),
       SyncConnectionSettings.load(),
     ]);
-    final settings = values[4] as SyncConnectionSettings?;
+    final conflicts = values[4] as List<Map<String, Object?>>;
+    final settings = values[5] as SyncConnectionSettings?;
     if (mounted) {
       setState(() {
         _summary = values[0] as Map<String, int>;
         _events = values[1] as List<Map<String, Object?>>;
         _inboxSummary = values[2] as Map<String, int>;
         _incomingEvents = values[3] as List<Map<String, Object?>>;
+        _conflicts = conflicts;
         if (settings != null) {
           _endpoint.text = settings.endpoint.toString();
           _token.text = settings.bearerToken;
@@ -204,10 +208,38 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Icon(Icons.info_outline),
               const SizedBox(width: 12),
-              const Expanded(child: Text('Event masuk disimpan secara durable sebelum cursor relay bergerak. Event tersebut belum diterapkan ke transaksi operasional; pairing perangkat dan conflict resolution masih harus diselesaikan sebelum sinkronisasi multi-perangkat aman untuk produksi.')),
+              const Expanded(child: Text('Event masuk diverifikasi, disimpan, lalu diterapkan secara transaksional untuk tipe event yang didukung. Event yang tidak valid atau tidak konsisten masuk ke daftar konflik untuk ditinjau. Pairing perangkat dan alur resolusi konflik bisnis masih harus diselesaikan sebelum sinkronisasi multi-perangkat aman untuk produksi.')),
             ]),
           ),
         ),
+        const SizedBox(height: 12),
+        Text('Konflik yang perlu ditinjau', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        if (!_loading && _conflicts.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('Tidak ada konflik sinkronisasi.'))),
+        ..._conflicts.map((conflict) => Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: const Icon(Icons.warning_amber_outlined),
+            title: Text(conflict['reason'] as String, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${conflict['aggregate_type']} · ${conflict['aggregate_id']}'),
+            trailing: const Chip(label: Text('OPEN')),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('Konflik sinkronisasi'),
+                content: SingleChildScrollView(
+                  child: SelectableText(
+                    '${conflict['reason']}\n\nEvent ID: ${conflict['event_id']}\n\nPayload:\n${conflict['payload_json']}',
+                  ),
+                ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
+                ],
+              ),
+            ),
+          ),
+        )),
         const SizedBox(height: 12),
         Text('Event masuk menunggu penerapan', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
