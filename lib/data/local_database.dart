@@ -286,6 +286,23 @@ class LocalDatabase {
     };
   }
 
+
+  Future<List<Map<String, Object?>>> listSyncEvents(String businessId) =>
+      database.query('sync_outbox', where: 'business_id = ?', whereArgs: [businessId],
+          orderBy: 'created_at_utc DESC', limit: 100);
+
+  Future<Map<String, int>> getSyncSummary(String businessId) async {
+    final rows = await database.rawQuery(
+      "SELECT status, COUNT(*) AS total FROM sync_outbox WHERE business_id = ? GROUP BY status",
+      [businessId],
+    );
+    final summary = <String, int>{'pending': 0, 'sending': 0, 'acknowledged': 0, 'quarantined': 0};
+    for (final row in rows) {
+      summary[row['status'] as String] = row['total'] as int;
+    }
+    return summary;
+  }
+
   Future<List<Map<String, Object?>>> listBusinesses() =>
       database.query('businesses', orderBy: 'created_at_utc DESC');
 
