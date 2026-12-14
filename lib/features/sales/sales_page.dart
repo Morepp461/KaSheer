@@ -332,6 +332,8 @@ class _RefundDialogState extends State<_RefundDialog> {
         items: const [
           DropdownMenuItem(value: 'cash', child: Text('Tunai (memerlukan shift terbuka)')),
           DropdownMenuItem(value: 'bank_transfer', child: Text('Transfer bank')),
+          DropdownMenuItem(value: 'card', child: Text('Kartu')),
+          DropdownMenuItem(value: 'other', child: Text('Metode lain')),
         ],
         onChanged: (value) => setState(() => _method = value ?? 'cash'),
       ),
