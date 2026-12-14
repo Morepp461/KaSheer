@@ -82,6 +82,7 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
         priceMinor: form.priceMinor,
         openingStock: form.openingStock,
         currencyCode: widget.currency,
+        eventId: const Uuid().v4(),
       );
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Produk berhasil ditambahkan.')));
