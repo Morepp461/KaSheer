@@ -61,8 +61,8 @@ class LocalDatabase {
             await db.execute(statement);
           }
           await db.insert('schema_migrations', {
-            'version': 2,
-            'description': 'Initial KaSheer local POS schema with durable sync inbox and cursors',
+            'version': 3,
+            'description': 'Initial KaSheer local POS schema with durable sync inbox, cursors and event timestamps',
             'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
           });
         },
@@ -82,6 +82,14 @@ class LocalDatabase {
             await db.insert('schema_migrations', {
               'version': 2,
               'description': 'Durable sync inbox, cursors and conflict records',
+              'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
+            });
+          }
+          if (oldVersion < 3) {
+            await db.execute("ALTER TABLE sync_inbox ADD COLUMN created_at_utc TEXT");
+            await db.insert('schema_migrations', {
+              'version': 3,
+              'description': 'Preserve source event timestamps in sync inbox',
               'applied_at_utc': DateTime.now().toUtc().toIso8601String(),
             });
           }
@@ -230,7 +238,7 @@ class LocalDatabase {
       aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL, event_type TEXT NOT NULL,
       schema_version INTEGER NOT NULL, origin_device_id TEXT NOT NULL,
       origin_sequence INTEGER NOT NULL, payload_json TEXT NOT NULL, payload_hash TEXT NOT NULL,
-      received_at_utc TEXT NOT NULL, applied_at_utc TEXT,
+      created_at_utc TEXT, received_at_utc TEXT NOT NULL, applied_at_utc TEXT,
       status TEXT NOT NULL CHECK(status IN ('received','applied','conflict','quarantined')),
       UNIQUE(business_id, origin_device_id, origin_sequence)
     )""",
@@ -395,6 +403,7 @@ class LocalDatabase {
           'origin_sequence': originSequence,
           'payload_json': payloadJson,
           'payload_hash': payloadHash,
+          'created_at_utc': event['createdAtUtc'] as String?,
           'received_at_utc': now,
           'status': 'received',
         });
@@ -760,7 +769,7 @@ class LocalDatabase {
       await txn.update('sales', {'status': 'refunded'}, where: 'id = ?', whereArgs: [saleId]);
       final payload = jsonEncode({
         'refundId': refundId, 'saleId': saleId, 'receiptNumber': sale['receipt_number'],
-        'amountMinor': total, 'currencyCode': currency, 'reason': reason.trim(),
+        'shiftId': shiftId, 'amountMinor': total, 'currencyCode': currency, 'reason': reason.trim(),
         'method': refundMethod, 'restockItems': restockItems, 'lines': returnedLines,
       });
       await txn.insert('sync_outbox', {
@@ -883,7 +892,7 @@ class LocalDatabase {
 
       final payload = jsonEncode({
         'saleId': saleId, 'receiptNumber': receiptNumber, 'businessId': businessId,
-        'outletId': outletId, 'currency': currencyCode, 'subtotalMinor': subtotal,
+        'outletId': outletId, 'shiftId': shiftId, 'currency': currencyCode, 'subtotalMinor': subtotal,
         'cashReceivedMinor': cashReceivedMinor, 'changeMinor': change,
         'lines': prepared,
       });
@@ -1165,6 +1174,7 @@ class LocalDatabase {
         'category': category.trim(), 'description': description.trim(),
         'amountMinor': amountMinor, 'currencyCode': currencyCode,
         'paymentMethod': paymentMethod,
+        'shiftId': activeShift?['id'],
       });
       await txn.insert('sync_outbox', {
         'event_id': eventId, 'business_id': businessId,
