@@ -1123,7 +1123,7 @@ class LocalDatabase {
     };
   }
 
-  Future<void> completeCashSale({
+  Future<void> completeSale({
     required String saleId,
     required String receiptNumber,
     required String paymentId,
@@ -1132,6 +1132,7 @@ class LocalDatabase {
     required String outletId,
     required String currencyCode,
     required List<Map<String, Object>> cartLines,
+    required String paymentMethod,
     required int cashReceivedMinor,
   }) async {
     if (cartLines.isEmpty) throw ArgumentError('Cart is empty.');
@@ -1141,9 +1142,21 @@ class LocalDatabase {
     final now = DateTime.now().toUtc().toIso8601String();
 
     await database.transaction((txn) async {
-      final activeShifts = await txn.query('shifts', where: 'business_id = ? AND outlet_id = ? AND status = ?', whereArgs: [businessId, outletId, 'open'], limit: 1);
-      if (activeShifts.isEmpty) throw StateError('Buka shift kasir sebelum menyelesaikan transaksi.');
-      final shiftId = activeShifts.first['id'] as String;
+      String? shiftId;
+      if (paymentMethod == 'cash') {
+        final activeShifts = await txn.query(
+          'shifts',
+          where: 'business_id = ? AND outlet_id = ? AND status = ?',
+          whereArgs: [businessId, outletId, 'open'],
+          limit: 1,
+        );
+        if (activeShifts.isEmpty) {
+          throw StateError('Buka shift kasir sebelum menerima pembayaran tunai.');
+        }
+        shiftId = activeShifts.first['id'] as String;
+      } else if (!{'bank_transfer', 'card', 'other'}.contains(paymentMethod)) {
+        throw ArgumentError('Metode pembayaran manual tidak didukung.');
+      }
       var subtotal = 0;
       final prepared = <Map<String, Object>>[];
       for (final cartLine in cartLines) {
@@ -1182,8 +1195,13 @@ class LocalDatabase {
         });
       }
 
-      if (cashReceivedMinor < subtotal) throw StateError('Uang diterima kurang dari total transaksi.');
-      final change = cashReceivedMinor - subtotal;
+      if (paymentMethod == 'cash' && cashReceivedMinor < subtotal) {
+        throw StateError('Uang diterima kurang dari total transaksi.');
+      }
+      if (paymentMethod != 'cash' && cashReceivedMinor != 0) {
+        throw ArgumentError('Nominal uang tunai hanya boleh diisi untuk pembayaran tunai.');
+      }
+      final change = paymentMethod == 'cash' ? cashReceivedMinor - subtotal : 0;
       await txn.insert('sales', {
         'id': saleId, 'business_id': businessId, 'outlet_id': outletId,
         'receipt_number': receiptNumber, 'status': 'completed',
@@ -1211,12 +1229,14 @@ class LocalDatabase {
         }
       }
 
-      await txn.insert('cash_movements', {
-        'id': '$saleId-cash', 'shift_id': shiftId, 'movement_type': 'cash_sale',
-        'amount_minor': subtotal, 'reason': 'Penjualan $receiptNumber', 'created_at_utc': now,
-      });
+      if (paymentMethod == 'cash' && shiftId != null) {
+        await txn.insert('cash_movements', {
+          'id': '$saleId-cash', 'shift_id': shiftId, 'movement_type': 'cash_sale',
+          'amount_minor': subtotal, 'reason': 'Penjualan $receiptNumber', 'created_at_utc': now,
+        });
+      }
       await txn.insert('payments', {
-        'id': paymentId, 'sale_id': saleId, 'method': 'cash',
+        'id': paymentId, 'sale_id': saleId, 'method': paymentMethod,
         'amount_minor': subtotal, 'currency_code': currencyCode,
         'status': 'completed', 'created_at_utc': now,
       });
@@ -1224,7 +1244,7 @@ class LocalDatabase {
       final payload = jsonEncode({
         'saleId': saleId, 'receiptNumber': receiptNumber, 'businessId': businessId,
         'outletId': outletId, 'currency': currencyCode, 'subtotalMinor': subtotal,
-        'cashReceivedMinor': cashReceivedMinor, 'changeMinor': change,
+        'paymentMethod': paymentMethod, 'paymentMethod': paymentMethod, 'cashReceivedMinor': cashReceivedMinor, 'changeMinor': change,
         'lines': prepared,
       });
       await txn.insert('sync_outbox', {
