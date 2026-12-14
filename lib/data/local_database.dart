@@ -23,6 +23,8 @@ class LocalDatabase {
       : _secureStorage = secureStorage ?? const FlutterSecureStorage();
 
   static const _keyName = 'kasheer.local_database_key.v1';
+  static const _deviceIdKey = 'kasheer.device_id.v1';
+  String? _deviceId;
   final FlutterSecureStorage _secureStorage;
   Database? _database;
   String? _databasePath;
@@ -66,10 +68,39 @@ class LocalDatabase {
         },
       ),
     );
+    await _ensureLocalDeviceIdentity();
     await database.rawUpdate(
       "UPDATE sync_outbox SET status = 'pending', last_error = 'Recovered after interrupted sync' WHERE status = 'sending'",
     );
   }
+
+  Future<String> _loadOrCreateDeviceId() async {
+    final existing = await _secureStorage.read(key: _deviceIdKey);
+    if (existing != null && existing.isNotEmpty) return existing;
+    final id = const Uuid().v4();
+    await _secureStorage.write(key: _deviceIdKey, value: id);
+    return id;
+  }
+
+  Future<void> _ensureLocalDeviceIdentity() async {
+    final id = await _loadOrCreateDeviceId();
+    _deviceId = id;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.insert('local_device_identity', {'id': 1, 'device_id': id}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await database.insert('device_sequences', {'device_id': id, 'next_sequence': 1}, conflictAlgorithm: ConflictAlgorithm.ignore);
+    final businesses = await database.query('businesses', columns: ['id']);
+    for (final business in businesses) {
+      final businessId = business['id'] as String;
+      await database.insert('devices', {
+        'id': '$businessId-$id', 'business_id': businessId, 'device_id': id,
+        'device_name': 'KaSheer ${Platform.operatingSystem}',
+        'platform': Platform.operatingSystem, 'status': 'active',
+        'registered_at_utc': now, 'last_seen_at_utc': now,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+  }
+
+  String? get localDeviceId => _deviceId;
 
   Future<String> _loadOrCreateKey() async {
     final existing = await _secureStorage.read(key: _keyName);
@@ -91,6 +122,18 @@ class LocalDatabase {
       timezone TEXT NOT NULL,
       stock_policy TEXT NOT NULL CHECK(stock_policy IN ('allow_negative','block_negative')),
       created_at_utc TEXT NOT NULL
+    )""",
+    """CREATE TABLE devices (
+      id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
+      device_id TEXT NOT NULL, device_name TEXT NOT NULL, platform TEXT NOT NULL,
+      status TEXT NOT NULL, registered_at_utc TEXT NOT NULL, last_seen_at_utc TEXT NOT NULL,
+      UNIQUE(business_id, device_id)
+    )""",
+    """CREATE TABLE local_device_identity (
+      id INTEGER PRIMARY KEY CHECK(id = 1), device_id TEXT NOT NULL
+    )""",
+    """CREATE TABLE device_sequences (
+      device_id TEXT PRIMARY KEY, next_sequence INTEGER NOT NULL
     )""",
     """CREATE TABLE outlets (
       id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
@@ -156,9 +199,11 @@ class LocalDatabase {
       event_id TEXT PRIMARY KEY, business_id TEXT NOT NULL REFERENCES businesses(id),
       aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL, event_type TEXT NOT NULL,
       schema_version INTEGER NOT NULL, payload_json TEXT NOT NULL, payload_hash TEXT NOT NULL,
+      origin_device_id TEXT NOT NULL DEFAULT 'unassigned', origin_sequence INTEGER NOT NULL DEFAULT 0,
+      aggregate_version INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'pending', attempt_count INTEGER NOT NULL DEFAULT 0,
       next_attempt_at_utc TEXT, last_error TEXT, acknowledged_at_utc TEXT,
-      created_at_utc TEXT NOT NULL
+      created_at_utc TEXT NOT NULL, UNIQUE(origin_device_id, origin_sequence)
     )""",
     """CREATE TABLE sync_inbox (
       event_id TEXT PRIMARY KEY, origin_device_id TEXT NOT NULL,
@@ -207,7 +252,17 @@ class LocalDatabase {
     'CREATE INDEX idx_products_business_name ON products(business_id, name)',
     'CREATE INDEX idx_sales_business_date ON sales(business_id, created_at_utc DESC)',
     'CREATE INDEX idx_stock_product_date ON inventory_movements(product_id, occurred_at_utc DESC)',
-    'CREATE INDEX idx_outbox_pending ON sync_outbox(status, next_attempt_at_utc, created_at_utc)'
+    'CREATE INDEX idx_outbox_pending ON sync_outbox(status, next_attempt_at_utc, created_at_utc)',
+    """CREATE TRIGGER IF NOT EXISTS sync_outbox_assign_origin AFTER INSERT ON sync_outbox
+      WHEN NEW.origin_sequence = 0
+      BEGIN
+        UPDATE sync_outbox SET
+          origin_device_id = (SELECT device_id FROM local_device_identity WHERE id = 1),
+          origin_sequence = (SELECT next_sequence FROM device_sequences WHERE device_id = (SELECT device_id FROM local_device_identity WHERE id = 1))
+        WHERE event_id = NEW.event_id;
+        UPDATE device_sequences SET next_sequence = next_sequence + 1
+        WHERE device_id = (SELECT device_id FROM local_device_identity WHERE id = 1);
+      END"""
   ];
 
 
@@ -324,6 +379,12 @@ class LocalDatabase {
         'id': id, 'name': name.trim(), 'industry_code': industryCode,
         'currency_code': currencyCode, 'timezone': timezone,
         'stock_policy': stockPolicy, 'created_at_utc': now,
+      });
+      await txn.insert('devices', {
+        'id': '$id-${_deviceId ?? 'unassigned'}', 'business_id': id,
+        'device_id': _deviceId ?? 'unassigned', 'device_name': 'KaSheer ${Platform.operatingSystem}',
+        'platform': Platform.operatingSystem, 'status': 'active',
+        'registered_at_utc': now, 'last_seen_at_utc': now,
       });
       await txn.insert('outlets', {
         'id': outletId, 'business_id': id, 'name': 'Outlet Utama',
