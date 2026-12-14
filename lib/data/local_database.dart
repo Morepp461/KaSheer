@@ -521,6 +521,130 @@ class LocalDatabase {
     });
   }
 
+
+  Future<List<Map<String, Object?>>> listExpenses(String businessId) =>
+      database.query('expenses', where: 'business_id = ?', whereArgs: [businessId],
+          orderBy: 'occurred_at_utc DESC', limit: 100);
+
+  Future<void> createExpense({
+    required String expenseId,
+    required String businessId,
+    required String outletId,
+    required String category,
+    required String description,
+    required int amountMinor,
+    required String currencyCode,
+    required String paymentMethod,
+    required String eventId,
+  }) async {
+    if (amountMinor <= 0 || category.trim().isEmpty || description.trim().isEmpty) {
+      throw ArgumentError('Kategori, deskripsi, dan nominal pengeluaran wajib valid.');
+    }
+    if (!{'cash', 'bank_transfer', 'card', 'other'}.contains(paymentMethod)) {
+      throw ArgumentError('Metode pembayaran pengeluaran tidak didukung.');
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      Map<String, Object?>? activeShift;
+      if (paymentMethod == 'cash') {
+        final shifts = await txn.query('shifts',
+            where: 'business_id = ? AND outlet_id = ? AND status = ?',
+            whereArgs: [businessId, outletId, 'open'], limit: 1);
+        if (shifts.isEmpty) throw StateError('Buka shift kasir untuk mencatat pengeluaran tunai.');
+        activeShift = shifts.first;
+      }
+      await txn.insert('expenses', {
+        'id': expenseId, 'business_id': businessId, 'outlet_id': outletId,
+        'category': category.trim(), 'amount_minor': amountMinor,
+        'currency_code': currencyCode, 'description': description.trim(),
+        'occurred_at_utc': now,
+      });
+      if (activeShift != null) {
+        final shiftId = activeShift['id'] as String;
+        final currentRows = await txn.rawQuery(
+          "SELECT COALESCE(SUM(amount_minor), 0) AS balance FROM cash_movements WHERE shift_id = ? AND movement_type IN ('opening_float','cash_sale','cash_in','cash_out')",
+          [shiftId],
+        );
+        final cashBalance = (currentRows.first['balance'] as int?) ?? 0;
+        if (amountMinor > cashBalance) throw StateError('Kas shift tidak mencukupi untuk pengeluaran ini.');
+        await txn.insert('cash_movements', {
+          'id': '$expenseId-cash', 'shift_id': shiftId,
+          'movement_type': 'cash_out', 'amount_minor': -amountMinor,
+          'reason': 'Pengeluaran: ${description.trim()}', 'created_at_utc': now,
+        });
+      }
+      final payload = jsonEncode({
+        'expenseId': expenseId, 'businessId': businessId, 'outletId': outletId,
+        'category': category.trim(), 'description': description.trim(),
+        'amountMinor': amountMinor, 'currencyCode': currencyCode,
+        'paymentMethod': paymentMethod,
+      });
+      await txn.insert('sync_outbox', {
+        'event_id': eventId, 'business_id': businessId,
+        'aggregate_type': 'expense', 'aggregate_id': expenseId,
+        'event_type': 'ExpenseRecorded', 'schema_version': 1,
+        'payload_json': payload, 'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending', 'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '$expenseId-audit', 'business_id': businessId,
+        'action': 'expense.created', 'entity_type': 'expense', 'entity_id': expenseId,
+        'metadata_json': payload, 'occurred_at_utc': now,
+      });
+    });
+  }
+
+  Future<void> recordCashMovement({
+    required String movementId,
+    required String businessId,
+    required String outletId,
+    required int amountMinor,
+    required String movementType,
+    required String reason,
+    required String eventId,
+  }) async {
+    if (amountMinor <= 0 || reason.trim().isEmpty || !{'cash_in', 'cash_out'}.contains(movementType)) {
+      throw ArgumentError('Jenis, nominal, dan alasan mutasi kas tidak valid.');
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.transaction((txn) async {
+      final shifts = await txn.query('shifts',
+          where: 'business_id = ? AND outlet_id = ? AND status = ?',
+          whereArgs: [businessId, outletId, 'open'], limit: 1);
+      if (shifts.isEmpty) throw StateError('Tidak ada shift terbuka.');
+      final shiftId = shifts.first['id'] as String;
+      final currentRows = await txn.rawQuery(
+        "SELECT COALESCE(SUM(amount_minor), 0) AS balance FROM cash_movements WHERE shift_id = ? AND movement_type IN ('opening_float','cash_sale','cash_in','cash_out')",
+        [shiftId],
+      );
+      final balance = (currentRows.first['balance'] as int?) ?? 0;
+      if (movementType == 'cash_out' && amountMinor > balance) {
+        throw StateError('Kas shift tidak mencukupi.');
+      }
+      final signedAmount = movementType == 'cash_out' ? -amountMinor : amountMinor;
+      await txn.insert('cash_movements', {
+        'id': movementId, 'shift_id': shiftId, 'movement_type': movementType,
+        'amount_minor': signedAmount, 'reason': reason.trim(), 'created_at_utc': now,
+      });
+      final payload = jsonEncode({
+        'movementId': movementId, 'shiftId': shiftId, 'movementType': movementType,
+        'amountMinor': signedAmount, 'reason': reason.trim(),
+      });
+      await txn.insert('sync_outbox', {
+        'event_id': eventId, 'business_id': businessId,
+        'aggregate_type': 'cash_shift', 'aggregate_id': shiftId,
+        'event_type': 'CashMovementRecorded', 'schema_version': 1,
+        'payload_json': payload, 'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending', 'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '$movementId-audit', 'business_id': businessId,
+        'action': 'cash.movement_recorded', 'entity_type': 'cash_shift', 'entity_id': shiftId,
+        'metadata_json': payload, 'occurred_at_utc': now,
+      });
+    });
+  }
+
   Future<Map<String, Object?>?> getActiveShift(String businessId, String outletId) async {
     final rows = await database.query(
       'shifts',
