@@ -590,7 +590,7 @@ class LocalDatabase {
     required String eventId, String unit = 'pcs',
     String? barcode, bool trackInventory = true,
   }) async {
-    if (priceMinor < 0 || openingStock < 0 || sku.trim().isEmpty || name.trim().isEmpty) {
+    if (priceMinor < 0 || openingStock < 0 || sku.trim().isEmpty || name.trim().isEmpty || (!trackInventory && openingStock != 0)) {
       throw ArgumentError('Product details, price, and opening stock are invalid.');
     }
     final now = DateTime.now().toUtc().toIso8601String();
@@ -622,7 +622,6 @@ class LocalDatabase {
         'trackInventory': trackInventory,
         'openingStock': openingStock,
         'currencyCode': currencyCode,
-        'unit': unit,
       });
       await txn.insert('sync_outbox', {
         'event_id': eventId,
