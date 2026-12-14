@@ -7,8 +7,8 @@ void main() {
       expect(
         () => AuthenticatedHttpSyncTransport(
           endpoint: Uri.parse('http://192.168.1.10:8443'),
-          bearerToken: 'a' * 32,
-          signingSecret: 'b' * 64,
+          bearerToken: List.filled(32, 'a').join(),
+          signingSecret: List.filled(64, 'b').join(),
         ),
         throwsArgumentError,
       );
