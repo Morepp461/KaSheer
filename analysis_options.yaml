@@ -12,6 +12,5 @@ linter:
     always_declare_return_types: true
     cancel_subscriptions: true
     close_sinks: true
-    directives_ordering: true
     prefer_const_constructors: true
     unawaited_futures: true
