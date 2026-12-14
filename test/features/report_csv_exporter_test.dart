@@ -43,4 +43,26 @@ void main() {
     expect(csv, contains('"Kopi ""Arabika"""'));
     expect(csv, contains('stock_movement'));
   });
+
+  test('neutralizes spreadsheet formulas in untrusted text fields', () {
+    final csv = ReportCsvExporter.build(
+      businessId: 'business-1',
+      currency: 'IDR',
+      sales: {},
+      payments: [],
+      stock: [
+        {
+          'sku': 'SKU-2',
+          'name': '=HYPERLINK("https://example.invalid","open")',
+          'quantity_scaled': 1,
+          'quantity_scale': 1,
+          'unit': 'pcs',
+        },
+      ],
+      movements: [],
+      exportedAtUtc: DateTime.utc(2026, 12, 14),
+    );
+
+    expect(csv, contains("'=HYPERLINK"));
+  });
 }
