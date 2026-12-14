@@ -23,6 +23,8 @@ This status file reports implementation evidence, not product promises. The appr
 - Secure-storage settings for customer relay URL, device bearer token, and signing secret; the sync screen can save credentials and run a bidirectional transport cycle.
 - Versioned schema v2 migration for durable incoming event envelopes, per-business transport cursors, and conflict records.
 - Incoming event persistence with payload hash checks, known-workspace validation, and active paired-device checks before cursor advancement.
+- Transactional application of supported incoming events: product creation, inventory adjustments, customers, suppliers, shift lifecycle, cash movements, cash sales, expenses, and full refunds. Each event's business effects, audit entry, and inbox status commit atomically; unsupported or inconsistent events are retained as conflicts.
+- Conflict visibility and retry-after-correction action; remote stock events are checked against the workspace's negative-stock policy.
 - Sync screen visibility for received inbox events that have not yet been applied.
 - Local sync diagnostics screen for outbox visibility.
 - Cash checkout that requires an open shift and atomically stores sale, line snapshots, payment allocation, inventory movements, cash movement, audit event, and outbox event.
@@ -32,7 +34,7 @@ This status file reports implementation evidence, not product promises. The appr
 
 ## Not implemented yet
 - A customer-operated relay server implementing the documented HTTPS sync protocol.
-- LAN discovery, authenticated pairing/revocation workflow, application of received events into operational tables, peer conflict resolution, relay server implementation, and end-to-end interoperability tests.
+- LAN discovery, authenticated pairing/revocation workflow, administrative conflict resolution beyond safe retry, relay server implementation, end-to-end interoperability tests, and validation of all event types against real multi-device databases.
 - User identity, staff accounts, role/permission enforcement, PIN/session management.
 - Purchasing and goods receiving.
 - Tax rules, discounts/promotions, split/multiple payments, loyalty, accounting journal, advanced reports.
@@ -45,7 +47,7 @@ This status file reports implementation evidence, not product promises. The appr
 - Production signing, store packaging, security review, and release acceptance.
 
 ## Validation status
-The CI pipeline is intended to run Flutter formatting, analysis, unit/widget tests, and native platform builds. Previous runs validated dependency resolution and some earlier platform builds, but no green run on the current branch head has been verified in this status update. The current HTTPS transport has not yet passed automated integration tests.
+The CI pipeline is intended to run Flutter formatting, analysis, unit/widget tests, and native platform builds. Previous runs validated dependency resolution and some earlier platform builds, but no green run on the current branch head has been verified in this status update. The current HTTPS transport and event-application path have unit coverage for coordinator cursor ordering, but have not yet passed full relay/database integration tests.
 
 ## Release warning
 Do not use this development build for live business transactions. The app is not production-ready until all P0 acceptance criteria, migrations/restore tests, sync interoperability, authorization, security review, and platform release checks pass.
