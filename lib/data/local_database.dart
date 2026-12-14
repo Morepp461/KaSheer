@@ -269,7 +269,8 @@ class LocalDatabase {
     if (enabled) {
       final dependencies = (jsonDecode(target['dependencies_json'] as String) as List<dynamic>).cast<String>();
       for (final dependency in dependencies) {
-        if ((byId[dependency]?['enabled'] as int? ?? 0) != 1) {
+        final dependencyModule = byId[dependency];
+        if (dependencyModule == null || (dependencyModule['enabled'] as int) != 1) {
           throw StateError('Aktifkan modul prasyarat terlebih dahulu: $dependency.');
         }
       }
