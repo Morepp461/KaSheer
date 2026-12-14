@@ -588,6 +588,7 @@ class LocalDatabase {
     required String sku, required String name, required int priceMinor,
     required int openingStock, required String currencyCode,
     required String eventId, String unit = 'pcs',
+    String? barcode, bool trackInventory = true,
   }) async {
     if (priceMinor < 0 || openingStock < 0 || sku.trim().isEmpty || name.trim().isEmpty) {
       throw ArgumentError('Product details, price, and opening stock are invalid.');
@@ -596,8 +597,10 @@ class LocalDatabase {
     await database.transaction((txn) async {
       await txn.insert('products', {
         'id': id, 'business_id': businessId, 'outlet_id': outletId,
-        'sku': sku.trim(), 'name': name.trim(), 'unit': unit,
-        'price_minor': priceMinor, 'currency_code': currencyCode,
+        'sku': sku.trim(), 'barcode': barcode?.trim().isEmpty == true ? null : barcode?.trim(),
+        'name': name.trim(), 'unit': unit.trim().isEmpty ? 'pcs' : unit.trim(),
+        'price_minor': priceMinor, 'track_inventory': trackInventory ? 1 : 0,
+        'currency_code': currencyCode,
         'created_at_utc': now, 'updated_at_utc': now,
       });
       if (openingStock > 0) {
@@ -614,6 +617,9 @@ class LocalDatabase {
         'sku': sku.trim(),
         'name': name.trim(),
         'priceMinor': priceMinor,
+        'barcode': barcode,
+        'unit': unit,
+        'trackInventory': trackInventory,
         'openingStock': openingStock,
         'currencyCode': currencyCode,
         'unit': unit,
