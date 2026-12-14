@@ -817,21 +817,61 @@ class LocalDatabase {
         }
       }
     }
+    final outletIds = validatedRows('outlets').map((row) => row['id']).toSet();
+    final productIds = validatedRows('products').map((row) => row['id']).toSet();
     final saleIds = validatedRows('sales').map((row) => row['id']).toSet();
+    final saleLineIds = validatedRows('sale_lines').map((row) => row['id']).toSet();
     final refundIds = validatedRows('refunds').map((row) => row['id']).toSet();
     final shiftIds = validatedRows('shifts').map((row) => row['id']).toSet();
-    for (final table in ['sale_lines', 'payments', 'refunds']) {
+
+    for (final row in validatedRows('products')) {
+      if (row['outlet_id'] != null && !outletIds.contains(row['outlet_id'])) {
+        throw const FormatException('Referensi outlet produk tidak valid.');
+      }
+    }
+    for (final row in validatedRows('sales')) {
+      if (!outletIds.contains(row['outlet_id'])) {
+        throw const FormatException('Referensi outlet penjualan tidak valid.');
+      }
+    }
+    for (final row in validatedRows('sale_lines')) {
+      if (row['product_id'] != null && !productIds.contains(row['product_id'])) {
+        throw const FormatException('Referensi produk pada baris penjualan tidak valid.');
+      }
+    }
+    for (final table in ['payments', 'refunds']) {
       for (final row in validatedRows(table)) {
         if (!saleIds.contains(row['sale_id'])) {
           throw FormatException('Referensi penjualan pada tabel $table tidak valid.');
         }
       }
     }
-    for (final table in ['refund_lines', 'refund_payments']) {
-      for (final row in validatedRows(table)) {
-        if (!refundIds.contains(row['refund_id'])) {
-          throw FormatException('Referensi refund pada tabel $table tidak valid.');
-        }
+    for (final row in validatedRows('refund_lines')) {
+      if (!refundIds.contains(row['refund_id']) ||
+          !saleLineIds.contains(row['sale_line_id']) ||
+          (row['product_id'] != null && !productIds.contains(row['product_id']))) {
+        throw const FormatException('Referensi pada baris refund tidak valid.');
+      }
+    }
+    for (final row in validatedRows('refund_payments')) {
+      if (!refundIds.contains(row['refund_id'])) {
+        throw const FormatException('Referensi refund pada pembayaran refund tidak valid.');
+      }
+    }
+    for (final row in validatedRows('inventory_movements')) {
+      if (!outletIds.contains(row['outlet_id']) ||
+          !productIds.contains(row['product_id'])) {
+        throw const FormatException('Referensi produk/outlet pada pergerakan stok tidak valid.');
+      }
+    }
+    for (final row in validatedRows('shifts')) {
+      if (!outletIds.contains(row['outlet_id'])) {
+        throw const FormatException('Referensi outlet pada shift tidak valid.');
+      }
+    }
+    for (final row in validatedRows('expenses')) {
+      if (row['outlet_id'] != null && !outletIds.contains(row['outlet_id'])) {
+        throw const FormatException('Referensi outlet pada pengeluaran tidak valid.');
       }
     }
     for (final row in validatedRows('cash_movements')) {
