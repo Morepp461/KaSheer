@@ -19,7 +19,11 @@ This status file reports implementation evidence, not product promises. The appr
 - Industry module manager with dependency checks and data-preserving disablement.
 - Per-device identity registration and monotonic origin sequence assignment for outbox events.
 - Transport-neutral sync coordinator, payload-hash verification, retry backoff, acknowledgement, and quarantine states.
-- Authenticated HTTPS transport client for customer-operated relay/LAN endpoints. TLS validation remains enabled; requests and responses use HMAC-SHA256 signatures.
+- Authenticated HTTPS transport client for customer-operated relay endpoints. TLS validation remains enabled; requests and responses use HMAC-SHA256 signatures.
+- Secure-storage settings for customer relay URL, device bearer token, and signing secret; the sync screen can save credentials and run a bidirectional transport cycle.
+- Versioned schema v2 migration for durable incoming event envelopes, per-business transport cursors, and conflict records.
+- Incoming event persistence with payload hash checks, known-workspace validation, and active paired-device checks before cursor advancement.
+- Sync screen visibility for received inbox events that have not yet been applied.
 - Local sync diagnostics screen for outbox visibility.
 - Cash checkout that requires an open shift and atomically stores sale, line snapshots, payment allocation, inventory movements, cash movement, audit event, and outbox event.
 - Basic expense entry, including cash-shift reconciliation for cash expenses.
@@ -28,7 +32,7 @@ This status file reports implementation evidence, not product promises. The appr
 
 ## Not implemented yet
 - A customer-operated relay server implementing the documented HTTPS sync protocol.
-- LAN discovery, authenticated pairing/revocation workflow, incoming event persistence/application, pull cursor orchestration, peer conflict center, and end-to-end interoperability tests.
+- LAN discovery, authenticated pairing/revocation workflow, application of received events into operational tables, peer conflict resolution, relay server implementation, and end-to-end interoperability tests.
 - User identity, staff accounts, role/permission enforcement, PIN/session management.
 - Purchasing and goods receiving.
 - Tax rules, discounts/promotions, split/multiple payments, loyalty, accounting journal, advanced reports.
