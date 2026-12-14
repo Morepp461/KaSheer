@@ -16,6 +16,7 @@ class MorePage extends StatelessWidget {
       _MoreItem(icon: Icons.account_balance_wallet_outlined, title: 'Keuangan', detail: 'Catat pengeluaran bisnis.', onTap: () => onNavigate(5)),
       _MoreItem(icon: Icons.contacts_outlined, title: 'Pelanggan & Pemasok', detail: 'Kelola direktori kontak bisnis.', onTap: () => onNavigate(6)),
       _MoreItem(icon: Icons.settings_outlined, title: 'Pengaturan & Modul', detail: 'Backup, restore, dan konfigurasi modul.', onTap: () => onNavigate(7)),
+      _MoreItem(icon: Icons.sync, title: 'Sinkronisasi', detail: 'Periksa antrean event lokal.', onTap: () => onNavigate(8)),
     ],
   );
 }
