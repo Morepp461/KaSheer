@@ -446,10 +446,22 @@ class LocalDatabase {
           whereArgs: [businessId, originDeviceId, 'active'],
         );
         final existing = await txn.query(
-          'sync_inbox', columns: ['event_id'],
-          where: 'event_id = ?', whereArgs: [eventId], limit: 1,
+          'sync_inbox',
+          columns: ['payload_hash', 'origin_device_id', 'origin_sequence', 'business_id'],
+          where: 'event_id = ?',
+          whereArgs: [eventId],
+          limit: 1,
         );
-        if (existing.isNotEmpty) continue;
+        if (existing.isNotEmpty) {
+          final prior = existing.first;
+          if (prior['payload_hash'] != payloadHash ||
+              prior['origin_device_id'] != originDeviceId ||
+              prior['origin_sequence'] != originSequence ||
+              prior['business_id'] != businessId) {
+            throw StateError('An existing event ID was replayed with different content or origin metadata.');
+          }
+          continue;
+        }
         await txn.insert('sync_inbox', {
           'event_id': eventId,
           'business_id': businessId,
