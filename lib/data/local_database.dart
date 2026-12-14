@@ -49,7 +49,7 @@ class LocalDatabase {
     _database = await databaseFactoryFfi.openDatabase(
       _databasePath!,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onConfigure: (db) async {
           await db.execute("PRAGMA key = '$escapedKey'");
           await db.execute('PRAGMA foreign_keys = ON');
