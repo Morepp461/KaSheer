@@ -67,4 +67,4 @@ Backups must include schema/module metadata, be encrypted, integrity-checked, an
 
 Implemented: encrypted local database setup, local outbox writes, outbox retry/hash checks, signed HTTPS transport client, secure relay credential storage, bidirectional pull/push orchestration, durable incoming event storage, and cursor persistence.
 
-Not implemented: relay server, authenticated device pairing/revocation UI, end-to-end payload encryption independent of TLS, full peer conflict resolution, and a production security certification. This document is a protocol contract, not a claim that synchronization is production-ready.
+Not implemented: customer-operated relay server, cryptographic device-key pairing/revocation, per-event device signatures, end-to-end payload encryption independent of TLS, full peer conflict resolution, and production security certification. The local trusted-device list is an allowlist only, not cryptographic pairing. HMAC protects the HTTP transport but does not replace per-event signatures or payload encryption required by Documentation v1.0. This document is a protocol contract, not a claim that synchronization is production-ready.
