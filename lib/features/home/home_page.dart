@@ -25,6 +25,7 @@ class HomePage extends ConsumerStatefulWidget {
 class _HomePageState extends ConsumerState<HomePage> {
   int _index = 0;
   String? _businessId;
+  List<Map<String, Object?>> _businesses = [];
   String? _businessName;
   String? _outletId;
   String? _currency;
@@ -36,15 +37,21 @@ class _HomePageState extends ConsumerState<HomePage> {
     _loadWorkspace();
   }
 
-  Future<void> _loadWorkspace() async {
+  Future<void> _loadWorkspace({String? preferredBusinessId}) async {
     final db = ref.read(localDatabaseProvider);
     final businesses = await db.listBusinesses();
     if (!mounted) return;
     if (businesses.isEmpty) {
-      setState(() => _loading = false);
+      setState(() {
+        _businesses = [];
+        _loading = false;
+      });
       return;
     }
-    final business = businesses.first;
+    final business = businesses.firstWhere(
+      (item) => item['id'] == preferredBusinessId,
+      orElse: () => businesses.first,
+    );
     final outlets = await db.database.query(
       'outlets',
       where: 'business_id = ?',
@@ -53,12 +60,20 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
     if (!mounted) return;
     setState(() {
+      _businesses = businesses;
       _businessId = business['id'] as String;
       _businessName = business['name'] as String;
       _currency = business['currency_code'] as String;
       _outletId = outlets.isEmpty ? null : outlets.first['id'] as String;
       _loading = false;
     });
+  }
+
+  Future<void> _switchWorkspace(String businessId) async {
+    if (businessId == _businessId) return;
+    setState(() => _loading = true);
+    await _loadWorkspace(preferredBusinessId: businessId);
+    if (mounted) setState(() => _index = 0);
   }
 
   Future<void> _setupBusiness() async {
@@ -109,21 +124,45 @@ class _HomePageState extends ConsumerState<HomePage> {
         currency: _currency!,
         onNavigate: (index) => setState(() => _index = index),
       ),
-      ProductsPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
-      PosPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
-      SalesPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
-      ShiftPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
-      FinancePage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
-      ContactsPage(businessId: _businessId!),
-      SettingsPage(businessId: _businessId!),
-      SyncPage(businessId: _businessId!),
+      ProductsPage(key: ValueKey(_businessId), businessId: _businessId!, outletId: _outletId!, currency: _currency!),
+      PosPage(key: ValueKey(_businessId), businessId: _businessId!, outletId: _outletId!, currency: _currency!),
+      SalesPage(key: ValueKey(_businessId), businessId: _businessId!, outletId: _outletId!, currency: _currency!),
+      ShiftPage(key: ValueKey(_businessId), businessId: _businessId!, outletId: _outletId!, currency: _currency!),
+      FinancePage(key: ValueKey(_businessId), businessId: _businessId!, outletId: _outletId!, currency: _currency!),
+      ContactsPage(key: ValueKey(_businessId), businessId: _businessId!),
+      SettingsPage(key: ValueKey(_businessId), businessId: _businessId!, onWorkspaceImported: (_) => _loadWorkspace(preferredBusinessId: _businessId)),
+      SyncPage(key: ValueKey(_businessId), businessId: _businessId!),
       MorePage(onNavigate: (index) => setState(() => _index = index)),
-      ReportsPage(businessId: _businessId!, outletId: _outletId!, currency: _currency!),
+      ReportsPage(key: ValueKey(_businessId), businessId: _businessId!, outletId: _outletId!, currency: _currency!),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 800;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_businessName ?? 'KaSheer'),
+        title: PopupMenuButton<String>(
+          tooltip: 'Ganti workspace',
+          onSelected: _switchWorkspace,
+          itemBuilder: (context) => _businesses.map((business) {
+            final id = business['id'] as String;
+            return PopupMenuItem<String>(
+              value: id,
+              child: Row(
+                children: [
+                  if (id == _businessId) const Icon(Icons.check, size: 18),
+                  if (id == _businessId) const SizedBox(width: 8),
+                  Flexible(child: Text(business['name'] as String)),
+                ],
+              ),
+            );
+          }).toList(),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: Text(_businessName ?? 'KaSheer', overflow: TextOverflow.ellipsis)),
+              const SizedBox(width: 6),
+              const Icon(Icons.expand_more),
+            ],
+          ),
+        ),
         actions: const [
           Padding(
             padding: EdgeInsets.only(right: 16),
