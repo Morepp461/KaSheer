@@ -532,6 +532,15 @@ class LocalDatabase {
               if (product.isEmpty) throw StateError('Inventory adjustment references an unknown product.');
               final delta = intValue('quantityDelta');
               if (delta == 0) throw StateError('Inventory adjustment cannot be zero.');
+              final policyRows = await txn.query('businesses', columns: ['stock_policy'], where: 'id = ?', whereArgs: [businessId], limit: 1);
+              if (policyRows.first['stock_policy'] == 'block_negative') {
+                final balanceRows = await txn.rawQuery(
+                  'SELECT COALESCE(SUM(quantity_scaled), 0) AS balance FROM inventory_movements WHERE product_id = ? AND outlet_id = ?',
+                  [productId, outletId],
+                );
+                final balance = (balanceRows.first['balance'] as int?) ?? 0;
+                if (balance + delta < 0) throw StateError('Remote inventory adjustment would make stock negative.');
+              }
               await txn.insert('inventory_movements', {
                 'id': movementId,
                 'business_id': businessId,
@@ -681,6 +690,15 @@ class LocalDatabase {
                 });
                 if (tracks) {
                   if (productId == null) throw StateError('Tracked sale line has no product reference.');
+                  final policyRows = await txn.query('businesses', columns: ['stock_policy'], where: 'id = ?', whereArgs: [businessId], limit: 1);
+                  if (policyRows.first['stock_policy'] == 'block_negative') {
+                    final balanceRows = await txn.rawQuery(
+                      'SELECT COALESCE(SUM(quantity_scaled), 0) AS balance FROM inventory_movements WHERE product_id = ? AND outlet_id = ?',
+                      [productId, outletId],
+                    );
+                    final balance = (balanceRows.first['balance'] as int?) ?? 0;
+                    if (balance < quantity) throw StateError('Remote sale would make stock negative for product $productId.');
+                  }
                   await txn.insert('inventory_movements', {
                     'id': '$saleId-stock-$lineIndex',
                     'business_id': businessId,
@@ -856,6 +874,26 @@ class LocalDatabase {
       }
     }
     return {'applied': applied, 'conflict': conflicted};
+  }
+
+  Future<void> retrySyncConflict(String conflictId) async {
+    await database.transaction((txn) async {
+      final conflicts = await txn.query(
+        'sync_conflicts',
+        where: 'id = ? AND status = ?',
+        whereArgs: [conflictId, 'open'],
+        limit: 1,
+      );
+      if (conflicts.isEmpty) throw StateError('Conflict record was not found.');
+      final eventId = conflicts.first['event_id'] as String;
+      await txn.update(
+        'sync_inbox',
+        {'status': 'received'},
+        where: 'event_id = ? AND status = ?',
+        whereArgs: [eventId, 'conflict'],
+      );
+      await txn.delete('sync_conflicts', where: 'id = ?', whereArgs: [conflictId]);
+    });
   }
 
   Future<List<Map<String, Object?>>> listSyncConflicts(String businessId) async {
