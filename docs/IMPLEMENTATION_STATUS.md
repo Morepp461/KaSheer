@@ -15,10 +15,11 @@ This status file reports implementation evidence, not product promises. The appr
 - Manual inventory adjustment with reason, audit record, and outbox event.
 - Cash shift open/close, opening float, cash in/out, expected cash, and variance calculation.
 - Full-sale refund workflow with audit, cash refund reconciliation, and optional returned-stock movement.
-- Customer and supplier directory with local records, audit, and outbox events.
+- Customer and supplier directory with local records, audit, and outbox event writes.
 - Industry module manager with dependency checks and data-preserving disablement.
 - Per-device identity registration and monotonic origin sequence assignment for outbox events.
 - Transport-neutral sync coordinator, payload-hash verification, retry backoff, acknowledgement, and quarantine states.
+- Authenticated HTTPS transport client for customer-operated relay/LAN endpoints. TLS validation remains enabled; requests and responses use HMAC-SHA256 signatures.
 - Local sync diagnostics screen for outbox visibility.
 - Cash checkout that requires an open shift and atomically stores sale, line snapshots, payment allocation, inventory movements, cash movement, audit event, and outbox event.
 - Basic expense entry, including cash-shift reconciliation for cash expenses.
@@ -26,12 +27,13 @@ This status file reports implementation evidence, not product promises. The appr
 - Passphrase-encrypted backup and restore envelope using PBKDF2-HMAC-SHA256 and AES-256-GCM around the encrypted database file.
 
 ## Not implemented yet
+- A customer-operated relay server implementing the documented HTTPS sync protocol.
+- LAN discovery, authenticated pairing/revocation workflow, incoming event persistence/application, pull cursor orchestration, peer conflict center, and end-to-end interoperability tests.
 - User identity, staff accounts, role/permission enforcement, PIN/session management.
-- Refunds, returns, exchanges, purchase orders, goods receiving, suppliers, customer management.
-- Tax rules, discounts/promotions, loyalty, accounting journal, advanced reports.
+- Purchasing and goods receiving.
+- Tax rules, discounts/promotions, split/multiple payments, loyalty, accounting journal, advanced reports.
 - Barcode scanning, printer/cash-drawer hardware adapters, receipt layout editor.
-- LAN discovery, authenticated pairing, real event exchange, inbox application, peer cursors, conflict center, and an operational transport adapter. The outbox coordinator is transport-neutral but no concrete transport is connected.
-- Customer-owned remote storage/relay adapters and multi-outlet sync.
+- Multi-outlet sync and conflict-safe shared operations.
 - Signed offline licensing, subscription/lifetime entitlement management, payment gateway integrations.
 - Full CSV import/export and complete data portability.
 - Production migrations beyond the initial schema version.
@@ -39,7 +41,7 @@ This status file reports implementation evidence, not product promises. The appr
 - Production signing, store packaging, security review, and release acceptance.
 
 ## Validation status
-The CI pipeline is being used to run Flutter formatting, analysis, unit/widget tests, and native platform builds. A previous run confirmed dependency resolution and successful iOS, macOS, and Windows debug builds for an earlier revision, but its Linux job stopped at the formatting gate before analysis/tests. The latest PR-triggered run must complete before the current revision can be called build-verified.
+The CI pipeline is intended to run Flutter formatting, analysis, unit/widget tests, and native platform builds. Previous runs validated dependency resolution and some earlier platform builds, but no green run on the current branch head has been verified in this status update. The current HTTPS transport has not yet passed automated integration tests.
 
 ## Release warning
-Do not use this development build for live business transactions. The app is not production-ready until all P0 acceptance criteria, migration/restore tests, sync interoperability, authorization, security review, and platform release checks pass.
+Do not use this development build for live business transactions. The app is not production-ready until all P0 acceptance criteria, migrations/restore tests, sync interoperability, authorization, security review, and platform release checks pass.
