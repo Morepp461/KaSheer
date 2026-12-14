@@ -1,4 +1,6 @@
 import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -237,6 +239,130 @@ class LocalDatabase {
   Future<List<Map<String, Object?>>> listSales(String businessId) =>
       database.query('sales', where: 'business_id = ?', whereArgs: [businessId],
           orderBy: 'created_at_utc DESC', limit: 100);
+
+
+  Future<void> completeCashSale({
+    required String saleId,
+    required String receiptNumber,
+    required String paymentId,
+    required String eventId,
+    required String businessId,
+    required String outletId,
+    required String currencyCode,
+    required List<Map<String, Object>> cartLines,
+    required int cashReceivedMinor,
+  }) async {
+    if (cartLines.isEmpty) throw ArgumentError('Cart is empty.');
+    final businessRows = await database.query('businesses', where: 'id = ?', whereArgs: [businessId], limit: 1);
+    if (businessRows.isEmpty) throw StateError('Business workspace was not found.');
+    final stockPolicy = businessRows.first['stock_policy'] as String;
+    final now = DateTime.now().toUtc().toIso8601String();
+
+    await database.transaction((txn) async {
+      var subtotal = 0;
+      final prepared = <Map<String, Object>>[];
+      for (final cartLine in cartLines) {
+        final productId = cartLine['productId'] as String;
+        final quantity = cartLine['quantity'] as int;
+        if (quantity <= 0) throw ArgumentError('Quantity must be greater than zero.');
+        final rows = await txn.query('products',
+            where: 'id = ? AND business_id = ? AND active = 1',
+            whereArgs: [productId, businessId], limit: 1);
+        if (rows.isEmpty) throw StateError('A product in the cart is no longer available.');
+        final product = rows.first;
+        final price = product['price_minor'] as int;
+        final lineTotal = price * quantity;
+        if (lineTotal < 0 || lineTotal > 9007199254740991) throw StateError('Sale line amount is out of range.');
+        subtotal += lineTotal;
+        if (subtotal > 9007199254740991) throw StateError('Sale total is out of range.');
+
+        final tracksInventory = (product['track_inventory'] as int) == 1;
+        if (tracksInventory && stockPolicy == 'block_negative') {
+          final stockRows = await txn.rawQuery(
+            'SELECT COALESCE(SUM(quantity_scaled), 0) AS balance FROM inventory_movements WHERE product_id = ? AND outlet_id = ?',
+            [productId, outletId],
+          );
+          final onHand = (stockRows.first['balance'] as int?) ?? 0;
+          if (onHand < quantity) {
+            throw StateError('Stok ${product['name']} tidak mencukupi. Tersedia: $onHand.');
+          }
+        }
+        prepared.add({
+          'productId': productId,
+          'name': product['name'] as String,
+          'price': price,
+          'quantity': quantity,
+          'lineTotal': lineTotal,
+          'tracksInventory': tracksInventory,
+        });
+      }
+
+      if (cashReceivedMinor < subtotal) throw StateError('Uang diterima kurang dari total transaksi.');
+      final change = cashReceivedMinor - subtotal;
+      await txn.insert('sales', {
+        'id': saleId, 'business_id': businessId, 'outlet_id': outletId,
+        'receipt_number': receiptNumber, 'status': 'completed',
+        'subtotal_minor': subtotal, 'discount_minor': 0, 'tax_minor': 0,
+        'total_minor': subtotal, 'currency_code': currencyCode, 'created_at_utc': now,
+      });
+
+      for (var index = 0; index < prepared.length; index++) {
+        final line = prepared[index];
+        await txn.insert('sale_lines', {
+          'id': '$saleId-line-${index + 1}', 'sale_id': saleId,
+          'product_id': line['productId'], 'description_snapshot': line['name'],
+          'quantity_scaled': line['quantity'], 'quantity_scale': 1,
+          'unit_price_minor': line['price'], 'line_total_minor': line['lineTotal'],
+          'currency_code': currencyCode,
+        });
+        if (line['tracksInventory'] == true) {
+          await txn.insert('inventory_movements', {
+            'id': '$saleId-stock-${index + 1}', 'business_id': businessId,
+            'outlet_id': outletId, 'product_id': line['productId'],
+            'movement_type': 'sale', 'quantity_scaled': -(line['quantity'] as int),
+            'quantity_scale': 1, 'reference_type': 'sale', 'reference_id': saleId,
+            'occurred_at_utc': now,
+          });
+        }
+      }
+
+      await txn.insert('payments', {
+        'id': paymentId, 'sale_id': saleId, 'method': 'cash',
+        'amount_minor': subtotal, 'currency_code': currencyCode,
+        'status': 'completed', 'created_at_utc': now,
+      });
+
+      final payload = jsonEncode({
+        'saleId': saleId, 'receiptNumber': receiptNumber, 'businessId': businessId,
+        'outletId': outletId, 'currency': currencyCode, 'subtotalMinor': subtotal,
+        'cashReceivedMinor': cashReceivedMinor, 'changeMinor': change,
+        'lines': prepared,
+      });
+      await txn.insert('sync_outbox', {
+        'event_id': eventId, 'business_id': businessId, 'aggregate_type': 'sale',
+        'aggregate_id': saleId, 'event_type': 'SaleCompleted', 'schema_version': 1,
+        'payload_json': payload, 'payload_hash': sha256.convert(utf8.encode(payload)).toString(),
+        'status': 'pending', 'created_at_utc': now,
+      });
+      await txn.insert('audit_logs', {
+        'id': '$saleId-audit', 'business_id': businessId, 'action': 'sale.completed',
+        'entity_type': 'sale', 'entity_id': saleId,
+        'metadata_json': jsonEncode({
+          'receiptNumber': receiptNumber, 'totalMinor': subtotal,
+          'cashReceivedMinor': cashReceivedMinor, 'changeMinor': change,
+        }),
+        'occurred_at_utc': now,
+      });
+    });
+  }
+
+  Future<int> stockOnHandForOutlet(String productId, String outletId) async {
+    final rows = await database.rawQuery(
+      'SELECT COALESCE(SUM(quantity_scaled), 0) AS balance FROM inventory_movements WHERE product_id = ? AND outlet_id = ?',
+      [productId, outletId],
+    );
+    return (rows.first['balance'] as int?) ?? 0;
+  }
 
   Future<void> close() async {
     await _database?.close();
